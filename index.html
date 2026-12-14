@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>HADES RACE — Đua Tàu Phản Lực Địa Ngục 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Be+Vietnam+Pro:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- INTERACTIVE 3D HANGAR & GARAGE OVERLAY -->
+  <div id="lobby-overlay" class="hangar-overlay">
+    <!-- Top-Left Title & Camera Focus Controls (center 3D stage stays completely open!) -->
+    <div class="hangar-stage-ui">
+      <div class="hangar-brand comic-box-sm">
+        <div class="comic-tag">HADES CANYON × PODRACER</div>
+        <h1 class="game-title">HADES <span>RACE</span></h1>
+        <p class="subtitle">Kéo chuột trên màn hình để xoay tàu 360° • Chọn trang bị để xem gắn trực tiếp!</p>
+      </div>
+
+      <div class="hangar-bottom-bar">
+        <!-- Camera focus pills -->
+        <div class="cam-pills comic-box-sm">
+          <button type="button" class="cam-btn active" data-cam="overview">🎥 Toàn cảnh</button>
+          <button type="button" class="cam-btn" data-cam="armor">🦏 Mũi &amp; Giáp</button>
+          <button type="button" class="cam-btn" data-cam="weapon">⚡ Vũ khí</button>
+          <button type="button" class="cam-btn" data-cam="thruster">🔥 Động cơ</button>
+        </div>
+
+        <!-- Live Ship Stats Card -->
+        <div class="stats-panel comic-box-sm">
+          <div class="stat-line"><span>TỐC ĐỘ</span><div class="stat-bar"><div id="stat-speed"></div></div></div>
+          <div class="stat-line"><span>GIA TỐC</span><div class="stat-bar"><div id="stat-accel"></div></div></div>
+          <div class="stat-line"><span>ĐỘ BÁM</span><div class="stat-bar"><div id="stat-grip"></div></div></div>
+          <div class="stat-line"><span>VA CHẠM</span><div class="stat-bar"><div id="stat-ram"></div></div></div>
+          <div class="stat-line"><span>CHỐNG RUNG</span><div class="stat-bar"><div id="stat-stab"></div></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right-Side Garage & Play Drawer -->
+    <aside class="hangar-drawer comic-box">
+      <div class="drawer-top">
+        <label class="field-label" for="player-name-input" style="margin-top:0">TÊN TAY ĐUA</label>
+        <input type="text" id="player-name-input" class="comic-input" value="Skywalker-99" maxlength="16" />
+      </div>
+
+      <div class="drawer-tabs">
+        <button type="button" class="drawer-tab active" data-drawer="customize">🛠️ Độ Tàu &amp; Vũ Khí</button>
+        <button type="button" class="drawer-tab" data-drawer="play">🏁 Chơi &amp; Online</button>
+      </div>
+
+      <!-- Drawer Panel 1: Ship Customization -->
+      <div id="drawer-customize" class="drawer-body active">
+        <div class="sub-label">Khung Tàu Podracer</div>
+        <div id="hull-selector" class="option-grid cols-2"></div>
+
+        <div class="sub-label">Màu Sơn Tàu</div>
+        <div id="paint-selector" class="paint-row"></div>
+
+        <div class="sub-label">Màu Tia Năng Lượng Plasma</div>
+        <div id="energy-selector" class="paint-row"></div>
+
+        <div class="sub-label">Phụ Kiện Buồng Lái &amp; Đuôi Tàu</div>
+        <div id="cockpit-selector" class="option-grid cols-2"></div>
+
+        <div class="sub-label">Giáp &amp; Khung Va Chạm (Gắn mũi &amp; thân)</div>
+        <div id="armor-selector" class="option-grid cols-1"></div>
+
+        <div class="sub-label">Vũ Khí Chiến Đấu (<kbd>SPACE</kbd> / <kbd>F</kbd>)</div>
+        <div id="weapon-selector" class="option-grid cols-1"></div>
+
+        <div class="sub-label">Động Cơ &amp; Ổn Định Địa Hình</div>
+        <div id="thruster-selector" class="option-grid cols-1"></div>
+      </div>
+
+      <!-- Drawer Panel 2: Solo & Online Multiplayer -->
+      <div id="drawer-play" class="drawer-body">
+        <div class="mode-tabs">
+          <button type="button" class="tab-btn active" data-tab="solo">🤖 Solo + Bots</button>
+          <button type="button" class="tab-btn" data-tab="host">📡 Tạo Phòng</button>
+          <button type="button" class="tab-btn" data-tab="join">🔗 Vào Phòng</button>
+        </div>
+
+        <div id="tab-solo" class="tab-content active">
+          <div class="form-row">
+            <label class="field-label">Số đối thủ AI</label>
+            <select id="solo-bot-count" class="comic-input">
+              <option value="3">3 Bots (4 tàu)</option>
+              <option value="5" selected>5 Bots (6 tàu — chuẩn Boonta)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="field-label">Độ khó AI</label>
+            <select id="solo-difficulty" class="comic-input">
+              <option value="0.84">Vừa — Dễ làm quen</option>
+              <option value="0.96" selected>Khó — Đua quyết liệt</option>
+              <option value="1.05">Ác Chiến — Sebulba Prime</option>
+            </select>
+          </div>
+
+          <div class="controls-legend">
+            <div><kbd>W</kbd>/<kbd>↑</kbd> Ga • <kbd>S</kbd>/<kbd>↓</kbd> Phanh/Drift • <kbd>A</kbd><kbd>D</kbd> Lái</div>
+            <div><kbd>SHIFT</kbd> Nitro • <kbd>SPACE</kbd>/<kbd>F</kbd> Bắn Vũ Khí</div>
+            <div><kbd>1</kbd>/<kbd>Q</kbd> &amp; <kbd>2</kbd>/<kbd>E</kbd> Dùng Thẻ Thưởng</div>
+          </div>
+        </div>
+
+        <div id="tab-host" class="tab-content">
+          <div class="room-actions">
+            <button type="button" id="btn-create-room" class="btn-secondary">📡 Tạo Mã Phòng Mới</button>
+            <label class="checkbox-row">
+              <input type="checkbox" id="host-fill-bots" checked />
+              <span>Thêm AI Bots lấp đầy 6 tàu</span>
+            </label>
+          </div>
+
+          <div id="host-room-info" class="room-box hidden">
+            <div class="room-code-row">
+              <span>MÃ:</span>
+              <strong id="host-room-code">-----</strong>
+              <button type="button" id="btn-copy-link" class="btn-small">📋 Copy Link</button>
+            </div>
+            <div id="host-status" class="status-line">Chưa tạo phòng</div>
+            <div class="sub-label">Tay đua trong phòng:</div>
+            <ul id="host-player-list" class="player-list"></ul>
+            <button type="button" id="btn-host-start" class="btn-primary big-btn">🏁 BẮT ĐẦU CUỘC ĐUA!</button>
+          </div>
+        </div>
+
+        <div id="tab-join" class="tab-content">
+          <div class="join-row">
+            <input type="text" id="join-code-input" class="comic-input code-input" placeholder="MÃ PHÒNG" maxlength="8" />
+            <button type="button" id="btn-join-room" class="btn-secondary">VÀO</button>
+          </div>
+          <div id="join-status" class="status-line">Nhập mã phòng hoặc mở link mời của bạn bè.</div>
+          <div class="sub-label">Danh sách phòng:</div>
+          <ul id="join-player-list" class="player-list"></ul>
+        </div>
+      </div>
+
+      <div class="drawer-footer">
+        <button type="button" id="btn-start-solo" class="btn-primary big-btn">🚀 PHÓNG TÀU ĐUA NGAY!</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- IN-RACE HUD -->
+  <div id="race-hud" class="hidden">
+    <div class="hud-top-left comic-box-sm">
+      <div class="rank-block">
+        <span class="rank-num" id="hud-rank">1</span>
+        <span class="rank-total" id="hud-total">/6</span>
+      </div>
+      <div class="lap-biome">
+        <div class="lap-text">VÒNG <strong id="hud-lap">1</strong>/3 • <span id="hud-timer">00:00.0</span></div>
+        <div class="biome-badge" id="hud-biome">Hẻm Núi Tượng Đá</div>
+      </div>
+    </div>
+
+    <div class="hud-top-center">
+      <div id="hud-feed" class="feed-toast hidden"></div>
+    </div>
+    <div id="countdown-banner" class="countdown hidden">3</div>
+
+    <div class="hud-top-right">
+      <div class="comic-box-sm minimap-wrap">
+        <canvas id="minimap-canvas" width="156" height="156"></canvas>
+      </div>
+      <div class="hud-icon-btns">
+        <button id="btn-mute" class="btn-small" title="Bật/Tắt Âm Thanh">🔊</button>
+        <button id="btn-exit-race" class="btn-small" title="Về Garage">🏠 Garage</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom-left comic-box-sm">
+      <div class="bar-row">
+        <span class="bar-label">🛡️ BỀN</span>
+        <div class="bar-track"><div id="bar-hp" class="bar-fill hp-fill" style="width:100%"></div></div>
+        <span id="txt-hp" class="bar-val">100</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">🔥 NITRO</span>
+        <div class="bar-track"><div id="bar-boost" class="bar-fill boost-fill" style="width:75%"></div></div>
+        <span id="txt-boost" class="bar-val">75%</span>
+      </div>
+      <div class="weapon-row">
+        <button id="btn-fire-weapon" class="weapon-btn">⚡ <span id="txt-weapon-name">Pháo Ion</span> <kbd>SPACE</kbd></button>
+        <span id="txt-weapon-cd" class="cd-badge">SẴN SÀNG</span>
+      </div>
+      <div id="surface-alerts" class="surface-alerts"></div>
+    </div>
+
+    <div class="hud-bottom-center">
+      <div class="card-slot comic-box-sm empty" id="card-slot-0" data-slot="0">
+        <div class="slot-key">1 / Q</div>
+        <div class="slot-body">TRỐNG</div>
+      </div>
+      <div class="card-slot comic-box-sm empty" id="card-slot-1" data-slot="1">
+        <div class="slot-key">2 / E</div>
+        <div class="slot-body">TRỐNG</div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right comic-box-sm">
+      <div class="speed-num" id="hud-speed">0</div>
+      <div class="speed-unit">KM/H</div>
+      <div class="telemetry-row">
+        <span>BÁM: <strong id="hud-grip">92%</strong></span>
+        <span>RUNG: <strong id="hud-shake">20%</strong></span>
+      </div>
+    </div>
+
+    <div id="touch-controls" class="touch-controls">
+      <div class="touch-left">
+        <button class="touch-btn" id="touch-left">◀</button>
+        <button class="touch-btn" id="touch-right">▶</button>
+      </div>
+      <div class="touch-right">
+        <button class="touch-btn fire" id="touch-fire">⚡</button>
+        <button class="touch-btn boost" id="touch-boost">🔥</button>
+        <button class="touch-btn brake" id="touch-brake">🛑</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULTS OVERLAY -->
+  <div id="results-overlay" class="overlay hidden">
+    <div class="comic-box results-card">
+      <h2 class="section-title" style="font-size: 2rem; text-align:center;">🏆 KẾT QUẢ HADES RACE</h2>
+      <ol id="results-list" class="results-list"></ol>
+      <div class="results-actions">
+        <button id="btn-play-again" class="btn-primary">🔁 ĐUA LẠI NGAY</button>
+        <button id="btn-back-garage" class="btn-secondary">🛠️ VỀ GARAGE</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
