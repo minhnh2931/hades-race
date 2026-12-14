@@ -242,11 +242,14 @@ export function createSkyEnvironment(scene) {
   }
   scene.add(cloudGroup);
 
-  // Warm comic desert lighting
-  const hemi = new THREE.HemisphereLight(0xfff1d6, 0xb8623d, 0.95);
+  // Bright warm comic desert lighting so shadowed canyon walls stay colorful, never pitch black
+  const ambient = new THREE.AmbientLight(0xffeedb, 0.38);
+  scene.add(ambient);
+
+  const hemi = new THREE.HemisphereLight(0xfff5e4, 0xd6895e, 1.38);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfff6e0, 1.65);
+  const sun = new THREE.DirectionalLight(0xfff6e0, 1.35);
   sun.position.set(85, 135, -95);
   sun.castShadow = true;
   sun.shadow.mapSize.width = 2048;

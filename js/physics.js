@@ -88,6 +88,9 @@ export class RacerEntity {
     this.empTimer = 0;
     this.spinOutTimer = 0;
     this.spinOutDir = 1;
+    this.draftCharge = 0;
+    this.slipstreamTimer = 0;
+    this.airTime = 0;
     this.respawnTimer = 0;
     this.hitFlash = 0;
 
@@ -320,6 +323,7 @@ export class RacerEntity {
     if (this.oilTimer > 0) this.oilTimer = Math.max(0, this.oilTimer - dt);
     if (this.empTimer > 0) this.empTimer = Math.max(0, this.empTimer - dt);
     if (this.spinOutTimer > 0) this.spinOutTimer = Math.max(0, this.spinOutTimer - dt);
+    if (this.slipstreamTimer > 0) this.slipstreamTimer = Math.max(0, this.slipstreamTimer - dt);
 
     // Respawn recovery
     if (this.respawnTimer > 0) {
@@ -395,14 +399,15 @@ export class RacerEntity {
     const avgEngine = (leftRatio + rightRatio) * 0.5;
     const engineSpeedFactor = 0.70 + 0.30 * avgEngine;
     const baseTopSpeed = 66 * this.hull.stats.topSpeed * this.thrusterSpec.topSpeedMult * engineSpeedFactor;
+    const slipMult = this.slipstreamTimer > 0 ? 1.14 : 1.0;
     const topSpeed =
-      this.hyperBoostTimer > 0
+      (this.hyperBoostTimer > 0
         ? baseTopSpeed * 1.24
         : isBoosting
           ? baseTopSpeed * (1.16 * this.thrusterSpec.boostMult)
           : this.empTimer > 0
             ? baseTopSpeed * 0.58
-            : baseTopSpeed;
+            : baseTopSpeed) * slipMult;
 
     const baseAccel = 48 * this.hull.stats.accel * this.armorSpec.accelMult * (0.65 + 0.35 * avgEngine);
     const accelForce =
@@ -498,8 +503,15 @@ export class RacerEntity {
 
     if (heightAboveGround > 2.75) {
       this.airborne = true;
+      this.airTime += dt;
       this.vy -= 30 * dt;
     } else {
+      // Mario Kart style landing mini-boost after clearing a jump ramp!
+      if (this.airborne && this.airTime > 0.3) {
+        this.boostEnergy = Math.min(100, this.boostEnergy + 14);
+        this.hyperBoostTimer = Math.max(this.hyperBoostTimer, 0.7);
+      }
+      this.airTime = 0;
       this.airborne = false;
       const spring = (targetHover - this.pos.y) * 44;
       const damper = -this.vy * 8.5;
@@ -546,13 +558,13 @@ export class RacerEntity {
       ? newProj.roughness * speedRatio * this.thrusterSpec.shakeMult * stabShakeMult
       : 0.05;
 
-    // Graduated 3D smoke from ALL damaged parts (heavier damage = thicker, darker, larger clouds + sparks!)
+    // Graduated, natural wispy smoke: small tight root -> spreads higher & fades smoothly without blocking vision!
     if (callbacks.dust) {
-      const emitPartSmoke = (partKey, localFwd, localRight, localUp = 0.4) => {
+      const emitPartSmoke = (partKey, localFwd, localRight, localUp = 0.45) => {
         const hpPct = this.parts[partKey];
         if (hpPct >= 85) return;
         const dmgRatio = 1 - hpPct / 100; // 0.15 .. 1.0
-        const chance = 0.14 + dmgRatio * 0.80;
+        const chance = 0.12 + dmgRatio * 0.38;
         if (Math.random() > chance) return;
 
         const emitPos = this.pos
@@ -561,24 +573,27 @@ export class RacerEntity {
           .addScaledVector(right, localRight);
         emitPos.y += localUp;
 
-        const sScale = 0.38 + dmgRatio * 1.25;
-        const eScale = 1.3 + dmgRatio * 3.8;
-        const life = 0.45 + dmgRatio * 0.65;
-        const isSpark = hpPct < 28 && Math.random() < 0.25;
-        const col = isSpark ? 0xff7b29 : hpPct > 55 ? 0xa39b93 : hpPct > 25 ? 0x4f4743 : 0x1c1716;
+        // Interleave smaller & slightly larger wisps so it reads as a continuous rising stream
+        const alt = Math.random() < 0.5 ? 0.72 : 1.18;
+        const sScale = (0.28 + dmgRatio * 0.28) * alt;
+        const eScale = (1.15 + dmgRatio * 1.45) * alt;
+        const life = 0.65 + dmgRatio * 0.45;
+        const startOpacity = 0.24 + dmgRatio * 0.34;
+        const isSpark = hpPct < 25 && Math.random() < 0.20;
+        const col = isSpark ? 0xff7b29 : hpPct > 55 ? 0xb5ada6 : hpPct > 25 ? 0x625a55 : 0x2a2422;
         const smokeVel = new THREE.Vector3(
-          (Math.random() - 0.5) * 4,
-          2.6 + dmgRatio * 5.2,
-          (Math.random() - 0.5) * 4
-        ).addScaledVector(fwd, -this.speed * 0.16);
-        callbacks.dust.spawn(emitPos, smokeVel, col, sScale, eScale, life);
+          (Math.random() - 0.5) * 2.2,
+          3.4 + dmgRatio * 4.2,
+          (Math.random() - 0.5) * 2.2
+        ).addScaledVector(fwd, -this.speed * 0.10);
+        callbacks.dust.spawn(emitPos, smokeVel, col, sScale, eScale, life, startOpacity);
       };
 
-      emitPartSmoke('leftEngine', 2.0, -1.75, 0.35);
-      emitPartSmoke('rightEngine', 2.0, 1.75, 0.35);
-      emitPartSmoke('binder', 2.6, 0.0, 0.35);
-      emitPartSmoke('stabilizer', -1.8, (Math.random() < 0.5 ? -1 : 1) * 1.05, 0.25);
-      emitPartSmoke('cockpit', -1.6, 0.0, 0.65);
+      emitPartSmoke('leftEngine', 2.0, -1.75, 0.4);
+      emitPartSmoke('rightEngine', 2.0, 1.75, 0.4);
+      emitPartSmoke('binder', 2.6, 0.0, 0.4);
+      emitPartSmoke('stabilizer', -1.8, (Math.random() < 0.5 ? -1 : 1) * 1.05, 0.3);
+      emitPartSmoke('cockpit', -1.6, 0.0, 0.7);
     }
 
     // Visual roll/pitch & chassis jitter
@@ -603,8 +618,8 @@ export class RacerEntity {
       roughness: newProj.roughness,
     });
 
-    // Spawn comic dust/salt trail behind turbines
-    if (callbacks.dust && !this.airborne && this.speed > 20 && Math.random() < (0.35 + this.driftAmount * 0.55)) {
+    // Spawn soft dust/salt wake behind turbines
+    if (callbacks.dust && !this.airborne && this.speed > 20 && Math.random() < (0.28 + this.driftAmount * 0.45)) {
       const dustColor =
         newProj.biome.id === 'saltlake'
           ? 0xe8f3ff
@@ -614,7 +629,7 @@ export class RacerEntity {
       const rearPos = this.pos.clone().addScaledVector(fwd, -2.5);
       rearPos.y -= 0.7;
       rearPos.addScaledVector(right, (Math.random() - 0.5) * 3.0);
-      callbacks.dust.spawn(rearPos, new THREE.Vector3(0, 1.5, 0), dustColor, 0.45, 1.6 + this.driftAmount, 0.42);
+      callbacks.dust.spawn(rearPos, new THREE.Vector3(0, 1.5, 0), dustColor, 0.35, 1.25 + this.driftAmount * 0.6, 0.45, 0.30);
     }
   }
 

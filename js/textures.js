@@ -412,3 +412,28 @@ export function getBarrierTexture() {
     ctx.strokeRect(7, 7, w - 14, h - 14);
   }, 1, 1, true);
 }
+
+export function getSmokeWispTexture() {
+  return makeCanvasTexture('smoke_wisp', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    // Multi-lobed organic soft smoke wisp (no hard border!)
+    const blobs = [
+      [128, 128, 76, 0.55],
+      [98, 114, 56, 0.45],
+      [158, 118, 54, 0.45],
+      [118, 152, 58, 0.40],
+      [146, 150, 50, 0.38],
+      [128, 92, 48, 0.38],
+    ];
+    for (const [bx, by, br, alpha] of blobs) {
+      const grad = ctx.createRadialGradient(bx, by, br * 0.1, bx, by, br);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(245, 245, 245, ${alpha * 0.55})`);
+      grad.addColorStop(1, 'rgba(240, 240, 240, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, 1, 1, true);
+}

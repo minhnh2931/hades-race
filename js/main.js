@@ -1255,6 +1255,7 @@ function updateHUD() {
   }
 
   const alerts = [];
+  if (p.slipstreamTimer > 0) alerts.push(`<span class="alert-pill cyan">💨 NÚP GIÓ +TỐC!</span>`);
   if (p.parts.leftEngine < 65 || p.parts.rightEngine < 65) alerts.push(`<span class="alert-pill danger">🔥 HỎNG ĐỘNG CƠ (LỆCH LÁI)</span>`);
   if (p.parts.binder < 65) alerts.push(`<span class="alert-pill danger">🎯 HỎNG LÁI TRƯỚC</span>`);
   if (p.parts.stabilizer < 65) alerts.push(`<span class="alert-pill warn">🛞 HỎNG CÂN BẰNG (TRƯỢT/RUNG)</span>`);
@@ -1491,6 +1492,31 @@ function animate() {
   }
 
   if (raceState.started) {
+    // Mario Kart Slipstream / Drafting check!
+    for (const r of raceState.racers) {
+      if (r.isRemote || r.respawnTimer > 0 || r.speed < 25) continue;
+      const fwd = r.getForwardVec();
+      let inWake = false;
+      for (const lead of raceState.racers) {
+        if (lead.id === r.id || lead.respawnTimer > 0) continue;
+        const toLead = lead.pos.clone().sub(r.pos);
+        const dist = toLead.length();
+        if (dist > 9 && dist < 42 && toLead.normalize().dot(fwd) > 0.96) {
+          inWake = true;
+          break;
+        }
+      }
+      if (inWake) {
+        r.draftCharge += dt;
+        if (r.draftCharge > 0.65) {
+          r.slipstreamTimer = 1.4;
+          r.draftCharge = 0.65;
+        }
+      } else {
+        r.draftCharge = Math.max(0, r.draftCharge - dt * 1.5);
+      }
+    }
+
     resolveRacerCollisions(raceState.racers, dust, raceCallbacks, dt);
     projectiles.update(dt, raceState.racers, dust, raceCallbacks);
   }

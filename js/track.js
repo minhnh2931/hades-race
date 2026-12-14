@@ -267,9 +267,10 @@ export class RaceTrack {
       cEdge.setHex(b.groundColor);
       cCliff.setHex(b.cliffColor);
 
-      // Stepped block height variation for canyon walls (Minecraft / Red Scarf terraced vibe)
-      const wallStep = 18 + Math.floor((Math.sin(i * 0.35) + 1) * 4) * 3.2;
-      const wallStepR = 18 + Math.floor((Math.cos(i * 0.28) + 1) * 4) * 3.2;
+      // Mario Kart style open elevated vistas on Sky Bridge & Salt Lake; dramatic canyon cliffs elsewhere!
+      const isOpenVista = b.id === 'skybridge' || b.id === 'saltlake';
+      const wallStep = isOpenVista ? -4 : 18 + Math.floor((Math.sin(i * 0.35) + 1) * 4) * 3.0;
+      const wallStepR = isOpenVista ? -4 : 18 + Math.floor((Math.cos(i * 0.28) + 1) * 4) * 3.0;
 
       for (let c = 0; c < cols; c++) {
         let lat = 0;
@@ -278,30 +279,30 @@ export class RaceTrack {
 
         if (c === 0) {
           lat = -halfW - 60;
-          heightOffset = wallStep + 14;
-          vertColor.copy(cCliff).multiplyScalar(0.86);
+          heightOffset = isOpenVista ? -22 : wallStep + 14;
+          vertColor.copy(cCliff).multiplyScalar(0.88);
         } else if (c === 1) {
           lat = -halfW - 22;
-          heightOffset = wallStep + 4;
+          heightOffset = isOpenVista ? -14 : wallStep + 4;
           vertColor.copy(cCliff);
         } else if (c === 2) {
-          lat = -halfW - 6;
-          heightOffset = b.id === 'saltlake' ? 2.5 : 9.5;
+          lat = -halfW - 5;
+          heightOffset = isOpenVista ? 1.8 : 9.0;
           vertColor.copy(cEdge);
           if (b.id === 'hades') vertColor.setHex(0xff5a1f);
         } else if (c === 10) {
-          lat = halfW + 6;
-          heightOffset = b.id === 'saltlake' ? 2.5 : 9.5;
+          lat = halfW + 5;
+          heightOffset = isOpenVista ? 1.8 : 9.0;
           vertColor.copy(cEdge);
           if (b.id === 'hades') vertColor.setHex(0xff5a1f);
         } else if (c === 11) {
           lat = halfW + 22;
-          heightOffset = wallStepR + 4;
+          heightOffset = isOpenVista ? -14 : wallStepR + 4;
           vertColor.copy(cCliff);
         } else if (c === 12) {
           lat = halfW + 60;
-          heightOffset = wallStepR + 14;
-          vertColor.copy(cCliff).multiplyScalar(0.86);
+          heightOffset = isOpenVista ? -22 : wallStepR + 14;
+          vertColor.copy(cCliff).multiplyScalar(0.88);
         } else {
           // Driveable road surface: c in [3..9] -> latRatio in [-1..+1]
           const latRatio = (c - 6) / 3;
@@ -309,7 +310,6 @@ export class RaceTrack {
           heightOffset = computeBumpOffset(s.t, latRatio);
           vertColor.copy(cTrack);
 
-          // Hex/comic pattern on Salt Lake & stripes on Start/Finish
           if (b.id === 'saltlake') {
             const tile = (Math.floor(i * 0.5) + c) % 3 === 0;
             if (tile) vertColor.lerp(cSaltLine, 0.28);
@@ -317,9 +317,10 @@ export class RaceTrack {
             vertColor.lerp(cCliff, 0.35);
           }
 
-          // Track edge border ink/curb stripe
+          // Mario Kart style Red & White striped racing curbs along track borders!
           if (c === 3 || c === 9) {
-            vertColor.lerp(cCliff, 0.42);
+            const curbStripe = Math.floor(i / 2) % 2 === 0;
+            vertColor.setHex(curbStripe ? (b.id === 'saltlake' ? 0x2dc7ff : 0xe64b35) : 0xfaf5e8);
           }
           // Dashed center lane line + inner lane contrast for speed readability
           if (c === 6 && Math.floor(i / 3) % 2 === 0 && b.id !== 'saltlake') {
@@ -608,6 +609,36 @@ export class RaceTrack {
       g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       this.scene.add(g);
     }
+
+    // 3b. Mario Kart Sector Entrance Banners (mark each biome transition!)
+    const sectorColors = [0xf6c945, 0x2dc7ff, 0x8b5cf6, 0xe64b35, 0x34c759];
+    [0.17, 0.34, 0.50, 0.68, 0.84].forEach((t, idx) => {
+      const s = this.sampleAt(t);
+      const gate = new THREE.Group();
+      gate.position.copy(s.pos);
+      gate.lookAt(new THREE.Vector3().copy(s.pos).add(s.tangent));
+      const hw = s.width * 0.52;
+      for (const sx of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 24, 8), ruinMat);
+        post.position.set(sx * hw, 12, 0);
+        addInkOutline(post, 0.2);
+        gate.add(post);
+      }
+      const banner = new THREE.Mesh(
+        new THREE.BoxGeometry(hw * 2 + 4, 4.2, 1.6),
+        clothMats[idx % clothMats.length]
+      );
+      banner.position.set(0, 22, 0);
+      addInkOutline(banner, 0.2);
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(hw * 2 + 5, 1.1, 2.0),
+        createToonMaterial(sectorColors[idx % sectorColors.length])
+      );
+      trim.position.set(0, 19.5, 0);
+      gate.add(banner, trim);
+      shadowAll(gate);
+      this.scene.add(gate);
+    });
 
     // 4. Hoodoo Rock Pillars (Boulder Rapids)
     for (let i = 0; i < 24; i++) {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { addInkOutline, createToonMaterial } from './toon.js';
-import { getArmorPanelTexture, getHazardStripeTexture } from './textures.js';
+import { getArmorPanelTexture, getHazardStripeTexture, getSmokeWispTexture } from './textures.js';
 import { tryLoadCustomGLB } from './glbLoader.js';
 
 function enableShadow(mesh, cast = true, receive = true) {
@@ -696,29 +696,37 @@ export function createGaragePitBay() {
 }
 
 /**
- * Comic-book cel-shaded dust & explosion puff particle system!
+ * Soft rising wispy smoke, sand dust & tumbling 3D debris system!
+ * Uses translucent layered wisps (no harsh ink outlines) so smoke looks natural & never blocks driving.
  */
 export class ComicDustSystem {
-  constructor(scene, maxParticles = 140) {
+  constructor(scene, maxParticles = 180) {
     this.scene = scene;
     this.pool = [];
-    const geom = new THREE.IcosahedronGeometry(0.65, 1);
+    const wispTex = getSmokeWispTexture();
 
     for (let i = 0; i < maxParticles; i++) {
-      const mat = createToonMaterial(0xf2d1a8, { transparent: true, opacity: 0.9 });
-      const mesh = new THREE.Mesh(geom, mat);
-      addInkOutline(mesh, 0.08);
-      mesh.visible = false;
-      scene.add(mesh);
+      const mat = new THREE.SpriteMaterial({
+        map: wispTex,
+        color: 0xf2d1a8,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      scene.add(sprite);
       this.pool.push({
-        mesh,
+        mesh: sprite,
         mat,
         active: false,
         life: 0,
-        maxLife: 0.6,
+        maxLife: 0.85,
         vel: new THREE.Vector3(),
-        startScale: 0.6,
-        endScale: 2.0,
+        startScale: 0.4,
+        endScale: 1.8,
+        startOpacity: 0.45,
+        spin: 0,
       });
     }
     this.cursor = 0;
@@ -761,7 +769,7 @@ export class ComicDustSystem {
     d.mesh.visible = true;
   }
 
-  spawn(pos, vel, colorHex = 0xf2d1a8, startScale = 0.6, endScale = 2.0, maxLife = 0.55) {
+  spawn(pos, vel, colorHex = 0xf2d1a8, startScale = 0.4, endScale = 1.6, maxLife = 0.75, startOpacity = 0.48) {
     const p = this.pool[this.cursor];
     this.cursor = (this.cursor + 1) % this.pool.length;
 
@@ -771,21 +779,24 @@ export class ComicDustSystem {
     p.vel.copy(vel);
     p.startScale = startScale;
     p.endScale = endScale;
+    p.startOpacity = startOpacity;
+    p.spin = (Math.random() - 0.5) * 1.4;
     p.mat.color.setHex(colorHex);
-    p.mat.opacity = 0.92;
+    p.mat.opacity = startOpacity;
+    p.mat.rotation = Math.random() * Math.PI * 2;
     p.mesh.position.copy(pos);
-    p.mesh.scale.setScalar(startScale);
+    p.mesh.scale.set(startScale, startScale, 1);
     p.mesh.visible = true;
   }
 
   burst(pos, count = 12, colorHex = 0xff9f43) {
     for (let i = 0; i < count; i++) {
       const v = new THREE.Vector3(
-        (Math.random() - 0.5) * 22,
-        4 + Math.random() * 14,
-        (Math.random() - 0.5) * 22
+        (Math.random() - 0.5) * 18,
+        3 + Math.random() * 11,
+        (Math.random() - 0.5) * 18
       );
-      this.spawn(pos, v, colorHex, 0.8, 2.8, 0.65);
+      this.spawn(pos, v, colorHex, 0.9, 3.0, 0.72, 0.68);
     }
   }
 
@@ -800,11 +811,16 @@ export class ComicDustSystem {
       }
       const u = p.life / p.maxLife;
       p.mesh.position.addScaledVector(p.vel, dt);
-      p.vel.y += dt * 3.5;
+      p.vel.y += dt * 4.5; // smoke rises & disperses upward
+      p.vel.x += (Math.random() - 0.5) * dt * 3.0;
+      p.vel.z += (Math.random() - 0.5) * dt * 3.0;
       p.vel.multiplyScalar(0.95);
-      const s = p.startScale + (p.endScale - p.startScale) * u;
-      p.mesh.scale.setScalar(s);
-      p.mat.opacity = Math.max(0, 1 - u * u);
+      p.mat.rotation += p.spin * dt;
+      // Smooth ease-out expansion from small tight root to wider airy upper plume
+      const ease = 1 - (1 - u) * (1 - u);
+      const s = p.startScale + (p.endScale - p.startScale) * ease;
+      p.mesh.scale.set(s, s * (1 + u * 0.15), 1);
+      p.mat.opacity = Math.max(0, p.startOpacity * Math.pow(1 - u, 1.65));
     }
 
     for (const d of this.debrisPool) {
