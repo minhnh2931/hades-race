@@ -451,6 +451,51 @@ kbd {
   padding: 12px;
 }
 
+.editor-link-btn {
+  display: block;
+  width: 100%;
+  text-align: center;
+  text-decoration: none;
+  margin-top: 8px;
+}
+
+.target-lock {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  border: 3px solid #ff3b30;
+  border-radius: 10px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  box-shadow: 0 0 12px rgba(255, 59, 48, 0.75);
+  pointer-events: none;
+}
+
+.target-lock span {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-45deg);
+  background: #1e1614;
+  color: #f6c945;
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.hitmarker {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  color: #ffe066;
+  text-shadow: 3px 3px 0 #1e1614, -2px -2px 0 #e64b35;
+  pointer-events: none;
+}
+
 .room-actions {
   display: flex;
   flex-direction: column;

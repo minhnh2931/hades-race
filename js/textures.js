@@ -372,3 +372,43 @@ export function getTurnSignTexture() {
     ctx.strokeRect(5, 5, w - 10, h - 10);
   }, 1, 1, true);
 }
+
+export function getAmmoDepotTexture() {
+  return makeCanvasTexture('ammo_depot', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#14261c';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#34c759';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+
+    ctx.fillStyle = '#34c759';
+    ctx.font = '88px "Segoe UI Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🔋', w * 0.5, h * 0.42);
+
+    ctx.fillStyle = '#f6c945';
+    ctx.font = 'bold 28px "Be Vietnam Pro", sans-serif';
+    ctx.fillText('TIẾP ĐẠN', w * 0.5, h - 42);
+  }, 1, 1, true);
+}
+
+export function getBarrierTexture() {
+  return makeCanvasTexture('solid_barrier', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#3e424b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e64b35';
+    for (let i = -h; i < w + h; i += 64) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 32, 0);
+      ctx.lineTo(i + 32 - h, h);
+      ctx.lineTo(i - h, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#1e1614';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, w - 14, h - 14);
+  }, 1, 1, true);
+}

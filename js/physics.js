@@ -66,6 +66,8 @@ export class RacerEntity {
     // Combat & Status
     this.maxHp = this.hull.stats.maxHp;
     this.hp = this.maxHp;
+    this.maxAmmo = this.weaponSpec.maxAmmo ?? 12;
+    this.ammo = this.maxAmmo;
     this.boostEnergy = 70; // 0..100
     this.weaponCooldown = 0;
     this.cards = []; // up to 2 card ids
@@ -74,6 +76,8 @@ export class RacerEntity {
     this.shieldTimer = 0;
     this.oilTimer = 0;
     this.empTimer = 0;
+    this.spinOutTimer = 0;
+    this.spinOutDir = 1;
     this.respawnTimer = 0;
     this.hitFlash = 0;
 
@@ -115,12 +119,14 @@ export class RacerEntity {
     this.totalProgress = startT - 1; // slightly behind start line (< 0)
     this.finished = false;
     this.hp = this.maxHp;
+    this.ammo = this.maxAmmo;
     this.boostEnergy = 75;
     this.cards = [];
     this.hyperBoostTimer = 0;
     this.shieldTimer = 0;
     this.oilTimer = 0;
     this.empTimer = 0;
+    this.spinOutTimer = 0;
     this.respawnTimer = 0;
 
     this.mesh.position.copy(this.pos);
@@ -133,6 +139,50 @@ export class RacerEntity {
 
   getRightVec(out = new THREE.Vector3()) {
     return out.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+  }
+
+  /**
+   * Computes terrain-hugging aim direction + soft lock-on target ahead within ±16° cone.
+   */
+  getAimTargetAndDir(racers, maxRange = 135) {
+    const fwdFlat = this.getForwardVec();
+    const sHere = this.track.sampleAt(this.trackT);
+    const sAhead = this.track.sampleAt((this.trackT + 0.01) % 1);
+    const segDist = Math.max(8, sHere.pos.distanceTo(sAhead.pos));
+    const slopeY = Math.max(-0.38, Math.min(0.38, (sAhead.pos.y - sHere.pos.y) / segDist));
+
+    const defaultDir = new THREE.Vector3(fwdFlat.x, slopeY, fwdFlat.z).normalize();
+
+    let bestTarget = null;
+    let bestScore = -Infinity;
+    const toRival = new THREE.Vector3();
+
+    for (const r of racers) {
+      if (r.id === this.id || r.respawnTimer > 0) continue;
+      toRival.subVectors(r.pos, this.pos);
+      const dist = toRival.length();
+      if (dist < 4 || dist > maxRange) continue;
+
+      const flatTo = new THREE.Vector3(toRival.x, 0, toRival.z).normalize();
+      const align = flatTo.dot(fwdFlat);
+      if (align < 0.945) continue; // within ~19 deg cone
+
+      const score = align * 120 - dist * 0.35;
+      if (score > bestScore) {
+        bestScore = score;
+        bestTarget = r;
+      }
+    }
+
+    if (bestTarget) {
+      // Lead slightly based on target velocity
+      const travelTime = bestTarget.pos.distanceTo(this.pos) / 230;
+      const aimPos = bestTarget.pos.clone().addScaledVector(bestTarget.vel, travelTime * 0.65);
+      const aimDir = aimPos.sub(this.pos).normalize();
+      return { target: bestTarget, dir: aimDir };
+    }
+
+    return { target: null, dir: defaultDir };
   }
 
   getWeight() {
@@ -177,6 +227,7 @@ export class RacerEntity {
     if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
     if (this.oilTimer > 0) this.oilTimer = Math.max(0, this.oilTimer - dt);
     if (this.empTimer > 0) this.empTimer = Math.max(0, this.empTimer - dt);
+    if (this.spinOutTimer > 0) this.spinOutTimer = Math.max(0, this.spinOutTimer - dt);
 
     // Respawn recovery
     if (this.respawnTimer > 0) {
@@ -273,7 +324,11 @@ export class RacerEntity {
         ? Math.sin(elapsed * 26 + this.pos.x * 0.3) * proj.roughness * speedRatio * 0.24 * this.thrusterSpec.shakeMult
         : 0;
 
-    const targetAngVel = -steer * maxTurnRate + oilWobble + rockWobble;
+    const spinKick = this.spinOutTimer > 0 ? this.spinOutDir * 3.6 : 0;
+    const targetAngVel =
+      this.spinOutTimer > 0
+        ? spinKick
+        : -steer * maxTurnRate + oilWobble + rockWobble;
     const steerResponse = Math.abs(steer) > 0.05 ? 10.5 : 14.0;
     this.angularVel += (targetAngVel - this.angularVel) * Math.min(1, dt * steerResponse);
     this.yaw += this.angularVel * dt;
@@ -303,6 +358,7 @@ export class RacerEntity {
     let effectiveGrip = proj.grip * this.thrusterSpec.gripMult;
     if (this.hyperBoostTimer > 0) effectiveGrip = Math.max(effectiveGrip, 0.95);
     if (this.oilTimer > 0) effectiveGrip *= 0.22;
+    if (this.spinOutTimer > 0) effectiveGrip *= 0.16;
     if (this.empTimer > 0) effectiveGrip *= 0.52;
     // Turning hard at high speed breaks traction slightly to allow controllable drifting
     if (Math.abs(steer) > 0.72 && speedRatio > 0.65) {
@@ -498,46 +554,57 @@ export class ProjectileManager {
   }
 
   spawnIonBolt(owner, pos, dir) {
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.18, 3.2, 6),
-      new THREE.MeshBasicMaterial({ color: 0x3ef0ff })
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 4.4, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
     );
-    mesh.position.copy(pos);
-    mesh.lookAt(pos.clone().add(dir));
-    mesh.rotateX(Math.PI / 2);
-    addInkOutline(mesh, 0.08);
-    this.scene.add(mesh);
+    const aura = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 4.8, 6),
+      new THREE.MeshBasicMaterial({ color: 0x2de1fc, transparent: true, opacity: 0.65 })
+    );
+    g.add(aura, core);
+    g.position.copy(pos);
+    g.lookAt(pos.clone().add(dir));
+    g.rotateX(Math.PI / 2);
+    this.scene.add(g);
 
     this.projectiles.push({
       type: 'ion',
       ownerId: owner.id,
       ownerName: owner.name,
       pos: pos.clone(),
-      vel: dir.clone().multiplyScalar(195),
-      life: 1.35,
-      mesh,
-      damage: 22,
+      vel: dir.clone().multiplyScalar(255),
+      life: 1.15,
+      mesh: g,
+      damage: 14,
     });
   }
 
   spawnMortarOrb(owner, pos, dir) {
-    const mesh = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.68, 1),
+    const g = new THREE.Group();
+    const orb = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.95, 1),
       new THREE.MeshBasicMaterial({ color: 0xff6b2b })
     );
-    mesh.position.copy(pos);
-    addInkOutline(mesh, 0.1);
-    this.scene.add(mesh);
+    addInkOutline(orb, 0.12);
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffee55 })
+    );
+    g.add(orb, core);
+    g.position.copy(pos);
+    this.scene.add(g);
 
     this.projectiles.push({
       type: 'mortar',
       ownerId: owner.id,
       ownerName: owner.name,
       pos: pos.clone(),
-      vel: dir.clone().multiplyScalar(142).add(new THREE.Vector3(0, 6.5, 0)),
-      life: 1.9,
-      mesh,
-      damage: 30,
+      vel: dir.clone().multiplyScalar(195),
+      life: 1.5,
+      mesh: g,
+      damage: 38,
     });
   }
 
@@ -592,7 +659,7 @@ export class ProjectileManager {
       }
 
       if (p.type === 'mortar') {
-        p.vel.y -= 14 * dt;
+        p.vel.y -= 4.0 * dt;
         p.mesh.rotation.x += dt * 7;
         p.mesh.rotation.y += dt * 9;
       }
@@ -605,13 +672,13 @@ export class ProjectileManager {
       }
 
       let hit = false;
-      const hitRadSq = p.type === 'mortar' ? 6.2 * 6.2 : 3.6 * 3.6;
+      const hitRadSq = p.type === 'mortar' ? 7.2 * 7.2 : 4.8 * 4.8;
       for (const r of racers) {
         if (r.id === p.ownerId || r.respawnTimer > 0) continue;
         if (r.pos.distanceToSquared(p.pos) < hitRadSq) {
           hit = true;
-          if (dust) dust.burst(p.pos, p.type === 'mortar' ? 14 : 10, p.type === 'ion' ? 0x3ef0ff : 0xff5a26);
-          if (p.type === 'mortar') this.spawnRingEffect(p.pos, 0xff6b2b, 10);
+          if (dust) dust.burst(p.pos, p.type === 'mortar' ? 18 : 10, p.type === 'ion' ? 0x3ef0ff : 0xff5a26);
+          this.spawnRingEffect(p.pos, p.type === 'ion' ? 0x2de1fc : 0xff6b2b, p.type === 'mortar' ? 14 : 6);
           if (callbacks.onProjectileHit) {
             callbacks.onProjectileHit(p, r);
           }

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HADES RACE — Thiết Kế Map 2D (Buff, Tiếp Đạn &amp; Bẫy)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Be+Vietnam+Pro:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --ink: #1e1614;
+      --cream: #fbf2e1;
+      --sand: #f2dfc1;
+      --scarf: #e64b35;
+      --cyan: #2dc7ff;
+      --gold: #f6c945;
+      --green: #34c759;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #26201f;
+      font-family: 'Be Vietnam Pro', system-ui, sans-serif; color: var(--ink);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 310px 1fr;
+      height: 100vh;
+    }
+    .sidebar {
+      background: var(--cream);
+      border-right: 3px solid var(--ink);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+    .title {
+      font-family: 'Bangers', sans-serif;
+      font-size: 1.8rem; margin: 0; letter-spacing: 0.04em;
+    }
+    .title span { color: var(--scarf); }
+    .sub { font-size: 0.78rem; color: #524139; margin: 0; line-height: 1.35; }
+    .section-lbl {
+      font-size: 0.72rem; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.05em; color: #4f3d35; margin-top: 4px;
+    }
+    .tool-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    .tool-btn {
+      border: 2px solid var(--ink); border-radius: 9px; background: #fffaf0;
+      padding: 7px 8px; font-family: inherit; font-size: 0.76rem; font-weight: 800;
+      cursor: pointer; text-align: left; box-shadow: 2px 2px 0 var(--ink);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .tool-btn.active { background: var(--gold); box-shadow: 3px 3px 0 var(--scarf); }
+    .tool-btn.erase.active { background: #ff595e; color: #fff; }
+    .comic-select {
+      width: 100%; padding: 7px 9px; border: 2px solid var(--ink);
+      border-radius: 8px; font-family: inherit; font-weight: 700; font-size: 0.82rem;
+    }
+    .stats-box {
+      background: var(--sand); border: 2px solid var(--ink); border-radius: 9px;
+      padding: 8px 10px; font-size: 0.76rem; font-weight: 700; line-height: 1.6;
+    }
+    .btn {
+      width: 100%; padding: 10px; border: 2.5px solid var(--ink); border-radius: 10px;
+      font-family: inherit; font-weight: 800; font-size: 0.88rem; cursor: pointer;
+      box-shadow: 3px 3px 0 var(--ink); text-align: center; text-decoration: none; display: block;
+    }
+    .btn-primary { background: var(--scarf); color: #fff; }
+    .btn-save { background: var(--green); color: #fff; }
+    .btn-cyan { background: var(--cyan); color: var(--ink); }
+    .btn-neutral { background: #fffaf0; color: var(--ink); }
+    .canvas-wrap { position: relative; overflow: hidden; background: #1c1817; }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    .hud-chip {
+      position: absolute; top: 12px; left: 12px;
+      background: rgba(251, 242, 225, 0.94); border: 2px solid var(--ink);
+      border-radius: 10px; padding: 7px 12px; font-size: 0.78rem; font-weight: 700;
+      box-shadow: 3px 3px 0 var(--ink); pointer-events: none;
+    }
+    .legend {
+      position: absolute; bottom: 12px; left: 12px; right: 12px;
+      display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none;
+    }
+    .leg-pill {
+      background: rgba(251, 242, 225, 0.92); border: 2px solid var(--ink);
+      border-radius: 8px; padding: 3px 8px; font-size: 0.7rem; font-weight: 800;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--ink); }
+    .toast {
+      position: absolute; top: 12px; right: 12px;
+      background: var(--ink); color: var(--gold); border: 2px solid var(--gold);
+      border-radius: 99px; padding: 6px 14px; font-size: 0.82rem; font-weight: 800;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div>
+        <h1 class="title">MAP 2D <span>HADES RACE</span></h1>
+        <p class="sub">Click trái lên mặt đường để đặt Buff/Bẫy • Click phải (hoặc dùng Xóa) để gỡ • Cuộn chuột để Zoom, kéo giữ chuột phải/giữa để di chuyển.</p>
+      </div>
+
+      <div class="section-lbl">1. Buff &amp; Tiếp Đạn</div>
+      <div class="tool-grid" id="tools-buff">
+        <button type="button" class="tool-btn active" data-tool="pickup">🃏 Thẻ Thưởng</button>
+        <button type="button" class="tool-btn" data-tool="ammo">🔋 Trạm Đạn</button>
+        <button type="button" class="tool-btn" data-tool="boostpad">⚡ Tấm Tăng Tốc</button>
+        <button type="button" class="tool-btn" data-tool="boostgate">💠 Cổng N.Lượng</button>
+      </div>
+
+      <div id="card-type-wrap">
+        <div class="section-lbl">Loại Thẻ Thưởng khi đặt</div>
+        <select id="card-type-select" class="comic-select">
+          <option value="random">🎲 Ngẫu nhiên</option>
+          <option value="hyperboost">🚀 Siêu Tăng Tốc</option>
+          <option value="shield">🛡️ Khiên Năng Lượng</option>
+          <option value="rocket">🎯 Tên Lửa Tầm Nhiệt</option>
+          <option value="repair">🔧 Sửa Chữa Nano</option>
+          <option value="dropmine">💣 Thả Bẫy Phía Sau</option>
+          <option value="siphon">🧲 Hút Tốc Độ EMP</option>
+        </select>
+      </div>
+
+      <div class="section-lbl">2. Vật Cản &amp; Bẫy Đường Đua</div>
+      <div class="tool-grid" id="tools-trap">
+        <button type="button" class="tool-btn" data-tool="barrier">🧱 Vật Cản Cứng</button>
+        <button type="button" class="tool-btn" data-tool="mine">💣 Bom Trượt Lái</button>
+        <button type="button" class="tool-btn" data-tool="oil">🛢️ Vũng Dầu</button>
+        <button type="button" class="tool-btn" data-tool="laser">🔴 Laser Trượt</button>
+        <button type="button" class="tool-btn" data-tool="geyser">🌋 Mạch Phun</button>
+        <button type="button" class="tool-btn erase" data-tool="erase">🗑️ Xóa Điểm</button>
+      </div>
+
+      <div class="section-lbl">Thống Kê Layout Hiện Tại</div>
+      <div id="stats-box" class="stats-box">Đang tải...</div>
+
+      <button type="button" id="btn-save-play" class="btn btn-primary">🏁 Lưu &amp; Chơi Map Này Ngay!</button>
+      <button type="button" id="btn-save" class="btn btn-save">💾 Lưu Vào Trình Duyệt</button>
+      <button type="button" id="btn-copy-json" class="btn btn-cyan">📋 Copy JSON Layout</button>
+      <button type="button" id="btn-reset" class="btn btn-neutral">🔄 Khôi Phục Mặc Định</button>
+      <a href="index.html" class="btn btn-neutral">⬅️ Quay Lại Garage</a>
+    </aside>
+
+    <main class="canvas-wrap">
+      <canvas id="map-canvas"></canvas>
+      <div id="hover-info" class="hud-chip">Di chuột lên đường đua để xem vị trí (t, làn đường)</div>
+      <div id="toast" class="toast hidden"></div>
+      <div class="legend" id="biome-legend"></div>
+    </main>
+  </div>
+
+  <script type="module" src="js/editor.js"></script>
+</body>
+</html>

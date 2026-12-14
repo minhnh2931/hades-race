@@ -45,7 +45,18 @@ export class BotController {
     }
 
     const desiredLat = Math.max(-0.78, Math.min(0.78, this.laneBias + avoidLat)) * (targetSample.width * 0.5);
-    const targetPos = targetSample.pos.clone().addScaledVector(targetSample.right, desiredLat);
+    let targetPos = targetSample.pos.clone().addScaledVector(targetSample.right, desiredLat);
+
+    // If out of ammo, steer toward nearby ammo depot
+    if (r.ammo <= 0) {
+      for (const ad of track.ammoDepots || []) {
+        if (ad.cooldown > 0) continue;
+        if (ad.pos.distanceToSquared(r.pos) < 55 * 55) {
+          targetPos = ad.pos.clone();
+          break;
+        }
+      }
+    }
 
     const toTarget = new THREE.Vector3().subVectors(targetPos, r.pos);
     const desiredYaw = Math.atan2(-toTarget.x, -toTarget.z);
@@ -79,20 +90,20 @@ export class BotController {
     const boost = r.boostEnergy > 45 && Math.abs(yawDiff) < 0.18 && r.roughness < 0.75;
     r.input = { throttle, steer, boost, brake: false };
 
-    // Combat AI: fire equipped weapon when rival is nearby
-    if (r.weaponCooldown <= 0) {
+    // Combat AI: fire equipped weapon when rival is nearby & has ammo
+    if (r.weaponCooldown <= 0 && r.ammo > 0) {
       const fwd = r.getForwardVec();
       for (const other of allRacers) {
         if (other.id === r.id || other.respawnTimer > 0) continue;
         const toOther = new THREE.Vector3().subVectors(other.pos, r.pos);
         const dist = toOther.length();
-        if (r.loadout.weapon === 'ion' && dist < 68 && toOther.normalize().dot(fwd) > 0.93) {
+        if ((r.loadout.weapon === 'ion' || r.loadout.weapon === 'mortar') && dist < 85 && toOther.normalize().dot(fwd) > 0.94) {
           actions.fireWeapon(r);
           break;
-        } else if (r.loadout.weapon === 'sidesaw' && dist < 9.2) {
+        } else if (r.loadout.weapon === 'sidesaw' && dist < 10.5) {
           actions.fireWeapon(r);
           break;
-        } else if (r.loadout.weapon === 'emp' && dist < 13.5) {
+        } else if (r.loadout.weapon === 'emp' && dist < 15.5) {
           actions.fireWeapon(r);
           break;
         }

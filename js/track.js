@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { BIOMES, CARD_KEYS, TRACK_CONFIG } from './config.js';
 import { addInkOutline, createToonMaterial } from './toon.js';
 import {
+  getAmmoDepotTexture,
+  getBarrierTexture,
   getCardFaceTexture,
   getCheckeredTexture,
   getDangerRingTexture,
@@ -13,34 +15,9 @@ import {
   getTurnSignTexture,
   getTrackDetailTexture,
 } from './textures.js';
+import { TRACK_SPLINE_COORDS, loadTrackLayout } from './trackLayout.js';
 
-// Closed-loop control points inspired by Boonta Eve Canyon & Red Scarf biomes
-const CONTROL_POINTS = [
-  new THREE.Vector3(0, 0, 0),
-  new THREE.Vector3(0, 0, -280),
-  new THREE.Vector3(110, 6, -580),
-  new THREE.Vector3(380, 14, -760),
-  new THREE.Vector3(720, 22, -680),
-  new THREE.Vector3(980, 32, -420),
-  new THREE.Vector3(820, 42, -120),
-  new THREE.Vector3(1060, 48, 180),
-  new THREE.Vector3(1140, 38, 520),
-  new THREE.Vector3(920, 16, 820),
-  new THREE.Vector3(560, -6, 980),
-  new THREE.Vector3(160, -8, 860),
-  new THREE.Vector3(-180, -8, 1020),
-  new THREE.Vector3(-580, -8, 920),
-  new THREE.Vector3(-860, -4, 640),
-  new THREE.Vector3(-920, 8, 280),
-  new THREE.Vector3(-680, 16, -20),
-  new THREE.Vector3(-880, 22, -340),
-  new THREE.Vector3(-660, 14, -620),
-  new THREE.Vector3(-360, 6, -460),
-  new THREE.Vector3(-320, 2, -120),
-  new THREE.Vector3(-240, 0, 180),
-  new THREE.Vector3(-80, 0, 280),
-  new THREE.Vector3(0, 0, 180),
-];
+const CONTROL_POINTS = TRACK_SPLINE_COORDS.map(([x, y, z]) => new THREE.Vector3(x, y, z));
 
 export function getBiomeAtT(t) {
   const nt = ((t % 1) + 1) % 1;
@@ -96,8 +73,10 @@ export class RaceTrack {
     this.numSamples = TRACK_CONFIG.numSamples;
     this.samples = [];
 
-    // Dynamic world entities along the track
+    // Dynamic world entities along the track (driven by trackLayout / 2D Editor)
+    this.layout = loadTrackLayout();
     this.pickups = [];
+    this.ammoDepots = [];
     this.traps = [];
     this.boostGates = [];
     this.boostPads = [];
@@ -111,13 +90,11 @@ export class RaceTrack {
   }
 
   _buildBoostPadsAndSigns() {
-    // Mario-Kart style turbo chevron pads painted on the road
-    const padSpecs = [
-      [0.05, 0], [0.11, -0.3], [0.21, 0.3], [0.31, 0], [0.39, -0.35], [0.44, 0.0],
-      [0.54, 0.3], [0.61, -0.3], [0.72, 0], [0.80, 0.3], [0.88, -0.3], [0.94, 0.0], [0.97, 0.35],
-    ];
+    // Mario-Kart style turbo chevron pads from layout
     const padTex = getBoostPadTexture();
-    for (const [t, latRatio] of padSpecs) {
+    for (const item of this.layout.boostPads || []) {
+      const t = item.t;
+      const latRatio = item.lat ?? 0;
       const s = this.sampleAt(t);
       const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
       pos.y += computeBumpOffset(t, latRatio) + 0.2;
@@ -770,13 +747,14 @@ export class RaceTrack {
       this.scene.add(mesa);
     }
 
-    // 7. Blue Energy Boost / Repair Rings along the track
-    const gateT = [0.12, 0.29, 0.45, 0.63, 0.79, 0.95];
-    for (const t of gateT) {
+    // 7. Blue Energy Boost / Repair Rings from layout
+    for (const item of this.layout.boostGates || []) {
+      const t = item.t;
+      const latRatio = item.lat ?? 0;
       const s = this.sampleAt(t);
-      const lat = ((Math.round(t * 100) % 3) - 1) * 9;
+      const lat = latRatio * s.width * 0.5;
       const ringPos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, lat);
-      ringPos.y += computeBumpOffset(t, lat / (s.width * 0.5)) + 3.8;
+      ringPos.y += computeBumpOffset(t, latRatio) + 3.8;
 
       const ringMesh = new THREE.Mesh(
         new THREE.TorusGeometry(5.4, 0.55, 8, 24),
@@ -818,71 +796,114 @@ export class RaceTrack {
   }
 
   _buildPickupsAndTraps() {
-    // Reward Card Rows placed along key sections
-    const cardRowsT = [0.03, 0.08, 0.14, 0.21, 0.27, 0.33, 0.39, 0.46, 0.53, 0.60, 0.66, 0.72, 0.79, 0.87, 0.93];
+    // 1. Reward Cards from layout
     const cardGeom = new THREE.BoxGeometry(3.2, 4.0, 0.35);
     const beaconGeom = new THREE.CylinderGeometry(0.5, 1.5, 15, 10, 1, true);
     const haloGeom = new THREE.TorusGeometry(2.9, 0.15, 8, 28);
     const edgeMat = createToonMaterial(0xf6c945, { emissive: 0xf6c945, emissiveIntensity: 0.5 });
 
-    cardRowsT.forEach((t, rowIdx) => {
+    (this.layout.pickups || []).forEach((item, idx) => {
+      const t = item.t;
+      const latRatio = item.lat ?? 0;
       const s = this.sampleAt(t);
-      const lanes = [-0.5, 0, 0.5];
-      lanes.forEach((latRatio, laneIdx) => {
-        const cardId = CARD_KEYS[(rowIdx * 3 + laneIdx) % CARD_KEYS.length];
-        const colorMap = {
-          hyperboost: 0xff7b29,
-          shield: 0x2dc7ff,
-          rocket: 0xe63946,
-          repair: 0x34c759,
-          dropmine: 0xd946ef,
-          siphon: 0xfacc15,
-        };
-        const faceMat = new THREE.MeshBasicMaterial({ map: getCardFaceTexture(cardId) });
-        const cardMesh = new THREE.Mesh(cardGeom, [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat]);
-        addInkOutline(cardMesh, 0.12);
+      const cardId =
+        item.cardId && item.cardId !== 'random'
+          ? item.cardId
+          : CARD_KEYS[idx % CARD_KEYS.length];
+      const colorMap = {
+        hyperboost: 0xff7b29,
+        shield: 0x2dc7ff,
+        rocket: 0xe63946,
+        repair: 0x34c759,
+        dropmine: 0xd946ef,
+        siphon: 0xfacc15,
+      };
+      const faceMat = new THREE.MeshBasicMaterial({ map: getCardFaceTexture(cardId) });
+      const cardMesh = new THREE.Mesh(cardGeom, [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat]);
+      addInkOutline(cardMesh, 0.12);
 
-        const haloMesh = new THREE.Mesh(
-          haloGeom,
-          new THREE.MeshBasicMaterial({ color: colorMap[cardId] || 0xffcc33 })
-        );
-        haloMesh.rotation.x = Math.PI / 2.4;
+      const haloMesh = new THREE.Mesh(
+        haloGeom,
+        new THREE.MeshBasicMaterial({ color: colorMap[cardId] || 0xffcc33 })
+      );
+      haloMesh.rotation.x = Math.PI / 2.4;
 
-        const beacon = new THREE.Mesh(
-          beaconGeom,
-          new THREE.MeshBasicMaterial({
-            color: colorMap[cardId] || 0xffcc33,
-            transparent: true,
-            opacity: 0.28,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-          })
-        );
-        beacon.position.y = 6.5;
+      const beacon = new THREE.Mesh(
+        beaconGeom,
+        new THREE.MeshBasicMaterial({
+          color: colorMap[cardId] || 0xffcc33,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      beacon.position.y = 6.5;
 
-        const mesh = new THREE.Group();
-        mesh.add(cardMesh, haloMesh, beacon);
+      const mesh = new THREE.Group();
+      mesh.add(cardMesh, haloMesh, beacon);
 
-        const pos = new THREE.Vector3()
-          .copy(s.pos)
-          .addScaledVector(s.right, latRatio * s.width * 0.5);
-        pos.y += computeBumpOffset(t, latRatio) + 3.3;
-        mesh.position.copy(pos);
-        this.scene.add(mesh);
+      const pos = new THREE.Vector3()
+        .copy(s.pos)
+        .addScaledVector(s.right, latRatio * s.width * 0.5);
+      pos.y += computeBumpOffset(t, latRatio) + 3.3;
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
 
-        this.pickups.push({
-          id: `card_${rowIdx}_${laneIdx}`,
-          t,
-          pos,
-          baseY: pos.y,
-          cardId,
-          mesh,
-          cardMesh,
-          haloMesh,
-          cooldown: 0,
-        });
+      this.pickups.push({
+        id: `card_${idx}`,
+        t,
+        pos,
+        baseY: pos.y,
+        cardId,
+        mesh,
+        cardMesh,
+        haloMesh,
+        cooldown: 0,
       });
     });
+
+    // 2. Ammo Reload Depots from layout
+    const ammoTex = getAmmoDepotTexture();
+    const ammoPadMat = new THREE.MeshBasicMaterial({ map: ammoTex, polygonOffset: true, polygonOffsetFactor: -2 });
+    const ammoCrateMat = createToonMaterial(0x34c759, { map: ammoTex, emissive: 0x1e7e34, emissiveIntensity: 0.35 });
+    for (const item of this.layout.ammoDepots || []) {
+      const t = item.t;
+      const latRatio = item.lat ?? 0;
+      const s = this.sampleAt(t);
+      const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
+      pos.y += computeBumpOffset(t, latRatio) + 0.25;
+
+      const g = new THREE.Group();
+      g.position.copy(pos);
+
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 9.5), ammoPadMat);
+      pad.rotation.order = 'YXZ';
+      pad.rotation.x = -Math.PI / 2;
+      pad.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
+      g.add(pad);
+
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.8, 2.8), ammoCrateMat);
+      crate.position.y = 3.2;
+      addInkOutline(crate, 0.12);
+      g.add(crate);
+
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.6, 1.8, 16, 10, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x34c759, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide })
+      );
+      beacon.position.y = 8;
+      g.add(beacon);
+
+      this.scene.add(g);
+      this.ammoDepots.push({
+        t,
+        pos,
+        crate,
+        radius: 6.2,
+        cooldown: 0,
+      });
+    }
 
     // Track Traps: Proximity Mines, Oil Slicks, Laser Gates, Heat Geysers
     const addMine = (t, latRatio) => {
@@ -1096,39 +1117,51 @@ export class RaceTrack {
       });
     };
 
-    // Place hazards across all 4 biomes
-    addMine(0.07, -0.32);
-    addMine(0.07, 0.35);
-    addMine(0.15, 0.15);
-    addMine(0.24, -0.25);
-    addMine(0.31, 0.3);
-    addMine(0.38, -0.2);
-    addMine(0.47, 0.25);
-    addMine(0.56, 0.0);
-    addMine(0.64, -0.3);
-    addMine(0.71, 0.3);
-    addMine(0.77, -0.25);
-    addMine(0.90, 0.28);
+    const addBarrier = (t, latRatio) => {
+      const s = this.sampleAt(t);
+      const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
+      pos.y += computeBumpOffset(t, latRatio) + 1.8;
 
-    addOilSlick(0.10, 0.25, 6.4);
-    addOilSlick(0.20, -0.3, 6.6);
-    addOilSlick(0.42, 0.30, 6.4);
-    addOilSlick(0.55, -0.35, 7.2);
-    addOilSlick(0.66, 0.30, 7.2);
-    addOilSlick(0.82, 0.0, 6.6);
-    addOilSlick(0.91, -0.22, 6.2);
+      const g = new THREE.Group();
+      g.position.copy(pos);
+      g.lookAt(new THREE.Vector3().copy(pos).add(s.tangent));
 
-    addLaserGate(0.42 + 0.02);
-    addLaserGate(0.75);
-    addLaserGate(0.86);
-    addLaserGate(0.92);
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(7.2, 3.6, 2.4),
+        createToonMaterial(0xffffff, { map: getBarrierTexture() })
+      );
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      addInkOutline(wall, 0.14);
+      g.add(wall);
 
-    addGeyser(0.18, -0.18);
-    addGeyser(0.26, 0.28);
-    addGeyser(0.32, -0.1);
-    addGeyser(0.70, 0.2);
-    addGeyser(0.74, -0.25);
-    addGeyser(0.80, 0.1);
+      // Warning top beacons on barrier corners
+      for (const sx of [-2.8, 2.8]) {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.8, 6), new THREE.MeshBasicMaterial({ color: 0xffaa2b }));
+        cap.position.set(sx, 2.1, 0);
+        g.add(cap);
+      }
+      this.scene.add(g);
+
+      this.traps.push({
+        type: 'barrier',
+        t,
+        pos,
+        radius: 4.5,
+        mesh: g,
+        cooldown: 0,
+      });
+    };
+
+    // Instantiate traps from layout (editable in editor.html!)
+    for (const item of this.layout.traps || []) {
+      const lat = item.lat ?? 0;
+      if (item.type === 'barrier') addBarrier(item.t, lat);
+      else if (item.type === 'mine') addMine(item.t, lat);
+      else if (item.type === 'oil') addOilSlick(item.t, lat, 6.6);
+      else if (item.type === 'laser') addLaserGate(item.t);
+      else if (item.type === 'geyser') addGeyser(item.t, lat);
+    }
   }
 
   /**
@@ -1209,6 +1242,18 @@ export class RaceTrack {
     for (const g of this.boostGates) {
       g.mesh.rotation.z += dt * 1.8;
       if (g.inner) g.inner.rotation.z -= dt * 2.6;
+    }
+
+    // Animate ammo depot crates
+    for (const ad of this.ammoDepots) {
+      if (ad.cooldown > 0) {
+        ad.cooldown -= dt;
+        ad.crate.visible = false;
+      } else {
+        ad.crate.visible = true;
+        ad.crate.rotation.y += dt * 1.9;
+        ad.crate.position.y = 3.2 + Math.sin(elapsed * 3.4 + ad.t * 30) * 0.45;
+      }
     }
 
     // Animate props
