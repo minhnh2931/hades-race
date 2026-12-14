@@ -4,7 +4,7 @@ export const TRACK_CONFIG = {
   totalLengthApprox: 3400,
   numSamples: 720,
   totalLaps: 3,
-  baseWidth: 34,
+  baseWidth: 43,
   wallHeight: 22,
 };
 

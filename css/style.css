@@ -42,6 +42,18 @@ html, body {
   display: none !important;
 }
 
+.speed-lines {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s linear;
+  background:
+    repeating-conic-gradient(from 0deg at 50% 52%, rgba(255,255,255,0) 0deg 5deg, rgba(255,255,255,0.32) 5.4deg 6deg, rgba(255,255,255,0) 6.4deg 11deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 52%, transparent 38%, #000 82%);
+  mask-image: radial-gradient(circle at 50% 52%, transparent 38%, #000 82%);
+}
+
 .overlay {
   position: fixed;
   inset: 0;

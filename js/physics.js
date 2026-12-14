@@ -101,7 +101,7 @@ export class RacerEntity {
     const col = slotIndex % 2 === 0 ? -1 : 1;
     const startT = (1 - (0.008 + row * 0.006)) % 1;
     const s = this.track.sampleAt(startT);
-    const lat = col * 6.5;
+    const lat = col * 8.2;
 
     this.pos.copy(s.pos).addScaledVector(s.right, lat);
     this.pos.y += 2.1;

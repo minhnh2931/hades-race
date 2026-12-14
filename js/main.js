@@ -86,6 +86,7 @@ const cardSlotEls = [document.getElementById('card-slot-0'), document.getElement
 const hudSpeed = document.getElementById('hud-speed');
 const hudGrip = document.getElementById('hud-grip');
 const hudShake = document.getElementById('hud-shake');
+const speedLinesEl = document.getElementById('speed-lines');
 
 const btnMute = document.getElementById('btn-mute');
 const btnExitRace = document.getElementById('btn-exit-race');
@@ -95,13 +96,15 @@ const btnBackGarage = document.getElementById('btn-back-garage');
 
 // --- RENDERER & SCENE (WITH REAL-TIME SUN SHADOWS!) ---
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xf7d7a3, 180, 1250);
+scene.fog = new THREE.Fog(0xf7d7a3, 220, 1900);
 
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 2800);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 container.appendChild(renderer.domElement);
@@ -1030,7 +1033,7 @@ function checkTrackInteractions(racer) {
 
   for (const pk of track.pickups) {
     if (pk.cooldown > 0) continue;
-    if (pk.pos.distanceToSquared(racer.pos) < 4.2 * 4.2) {
+    if (pk.pos.distanceToSquared(racer.pos) < 5.2 * 5.2) {
       pk.cooldown = 7.5;
       const cid = pk.cardId || getRandomCardId();
       racer.addCard(cid);
@@ -1420,6 +1423,9 @@ function animate() {
     });
 
     updateHUD();
+    speedLinesEl.style.opacity = String(
+      Math.max(0, Math.min(0.85, (p.speed * 3.8 - 330) / 160)) + (p.hyperBoostTimer > 0 ? 0.35 : 0)
+    );
   }
 
   renderer.render(scene, camera);

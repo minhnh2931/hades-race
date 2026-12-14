@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 import { BIOMES, CARD_KEYS, TRACK_CONFIG } from './config.js';
 import { addInkOutline, createToonMaterial } from './toon.js';
-import { getCheckeredTexture, getSaltHexTexture, getTrackDetailTexture } from './textures.js';
+import {
+  getCardFaceTexture,
+  getCheckeredTexture,
+  getDangerRingTexture,
+  getHazardStripeTexture,
+  getOilSlickTexture,
+  getSaltHexTexture,
+  getStoneBrickTexture,
+  getTrackDetailTexture,
+} from './textures.js';
 
 // Closed-loop control points inspired by Boonta Eve Canyon & Red Scarf biomes
 const CONTROL_POINTS = [
@@ -103,10 +112,10 @@ export class RaceTrack {
       const biome = getBiomeAtT(t);
       // Salt lake is super wide for drifting; aqueduct is tighter; start/finish straight is wide
       let width = TRACK_CONFIG.baseWidth;
-      if (t > 0.96 || t < 0.05) width = 40;
-      else if (biome.id === 'saltlake') width = 52;
-      else if (biome.id === 'aqueduct') width = 28;
-      else if (biome.id === 'boulders') width = 36;
+      if (t > 0.96 || t < 0.05) width = 50;
+      else if (biome.id === 'saltlake') width = 65;
+      else if (biome.id === 'aqueduct') width = 36;
+      else if (biome.id === 'boulders') width = 45;
 
       // Smooth transition at boundaries
       this.samples.push({
@@ -288,6 +297,13 @@ export class RaceTrack {
           if (c === 3 || c === 9) {
             vertColor.lerp(cCliff, 0.42);
           }
+          // Dashed center lane line + inner lane contrast for speed readability
+          if (c === 6 && Math.floor(i / 3) % 2 === 0 && b.id !== 'saltlake') {
+            vertColor.lerp(new THREE.Color(0xfff4d6), 0.55);
+          }
+          if ((c === 4 || c === 8) && Math.floor(i / 2) % 2 === 0) {
+            vertColor.multiplyScalar(0.93);
+          }
         }
 
         const wp = new THREE.Vector3()
@@ -384,12 +400,61 @@ export class RaceTrack {
   }
 
   _buildEnvironmentProps() {
-    const stoneMat = createToonMaterial(0xd48e61);
-    const darkStoneMat = createToonMaterial(0xa76141);
+    const brickTex = getStoneBrickTexture();
+    const stoneMat = createToonMaterial(0xe0a070, { map: brickTex });
+    const darkStoneMat = createToonMaterial(0xb26b48, { map: brickTex });
     const saltPillarMat = createToonMaterial(0x7c8cb8);
-    const ruinMat = createToonMaterial(0xc99c74);
+    const ruinMat = createToonMaterial(0xd4a97c, { map: brickTex });
     const goldMat = createToonMaterial(0xf0b849);
     const cyanMat = new THREE.MeshBasicMaterial({ color: 0x3ef0ff });
+    const woodMat = createToonMaterial(0x8a5a38);
+    const clothMats = [0xe64b35, 0x2596be, 0xf6c945].map((c) => createToonMaterial(c));
+    const leafMat = createToonMaterial(0x3f9a52);
+    const mesaMat = createToonMaterial(0xc4764a, { map: brickTex });
+
+    const shadowAll = (obj) => obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+    // 0. Grandstand bleachers + canopies + banners flanking Start/Finish straight
+    for (const side of [-1, 1]) {
+      const gs = this.sampleAt(0.0);
+      const stand = new THREE.Group();
+      stand.position.copy(gs.pos).addScaledVector(gs.right, side * (gs.width * 0.5 + 16));
+      stand.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      for (let tier = 0; tier < 4; tier++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(46, 2.2, 5), ruinMat);
+        step.position.set(0, 1.1 + tier * 2.2, tier * 4.2);
+        addInkOutline(step, 0.2);
+        stand.add(step);
+        for (let k = 0; k < 9; k++) {
+          const fan = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.8, 1.4), clothMats[(k + tier) % 3]);
+          fan.position.set(-20 + k * 5, 3.0 + tier * 2.2, tier * 4.2);
+          stand.add(fan);
+        }
+      }
+      for (let c = 0; c < 3; c++) {
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 16), clothMats[c]);
+        canopy.position.set(-15 + c * 15, 15.5, 6);
+        addInkOutline(canopy, 0.12);
+        stand.add(canopy);
+        for (const px of [-6, 6]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 14, 6), woodMat);
+          post.position.set(-15 + c * 15 + px, 8.2, 13);
+          stand.add(post);
+        }
+      }
+      shadowAll(stand);
+      this.scene.add(stand);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 26, 6), woodMat);
+      pole.position.copy(gs.pos).addScaledVector(gs.right, side * (gs.width * 0.5 + 6));
+      pole.position.y += 13;
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 0.25), clothMats[side > 0 ? 0 : 1]);
+      flag.position.copy(pole.position).addScaledVector(gs.right, -side * 4.5);
+      flag.position.y += 9;
+      addInkOutline(flag, 0.1);
+      this.scene.add(pole, flag);
+      this.animatedProps.push({ mesh: flag, type: 'wave', speed: 3 + side });
+    }
 
     // 1. Start/Finish Grandstand Arch at t = 0
     {
@@ -446,7 +511,39 @@ export class RaceTrack {
       const eyeR = eyeL.clone();
       eyeR.position.x = 4 * scale;
 
+      const base = new THREE.Mesh(new THREE.BoxGeometry(26 * scale, 7 * scale, 22 * scale), darkStoneMat);
+      base.position.y = -2 * scale;
+      addInkOutline(base, 0.4);
+      const base2 = new THREE.Mesh(new THREE.BoxGeometry(21 * scale, 5 * scale, 18 * scale), stoneMat);
+      base2.position.y = 3 * scale;
+      addInkOutline(base2, 0.4);
+      head.position.y = 17 * scale;
+      crown.position.y = 28 * scale;
+      brow.position.set(0, 20 * scale, 7.5 * scale);
+      eyeL.position.set(-4 * scale, 17 * scale, 7.6 * scale);
+      eyeR.position.set(4 * scale, 17 * scale, 7.6 * scale);
+      const shoulderL = new THREE.Mesh(new THREE.BoxGeometry(7 * scale, 6 * scale, 10 * scale), stoneMat);
+      shoulderL.position.set(-12 * scale, 9 * scale, 0);
+      addInkOutline(shoulderL, 0.35);
+      const shoulderR = shoulderL.clone();
+      shoulderR.position.x = 12 * scale;
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(3 * scale, 7 * scale, 4 * scale), darkStoneMat);
+      nose.position.set(0, 15 * scale, 8.5 * scale);
+      addInkOutline(nose, 0.3);
+      g.add(base, base2, shoulderL, shoulderR, nose);
+      for (let r = 0; r < 4; r++) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry((1.6 + (r % 3)) * scale * 0.9, 0), darkStoneMat);
+        rock.position.set((r - 1.5) * 8 * scale, -4 * scale, 14 * scale + (r % 2) * 5);
+        addInkOutline(rock, 0.2);
+        g.add(rock);
+      }
+      const gear = new THREE.Mesh(new THREE.TorusGeometry(7 * scale, 1.5 * scale, 6, 12), goldMat);
+      gear.position.set(sideSign * -22 * scale, 4 * scale, 4);
+      gear.rotation.y = Math.PI / 2;
+      addInkOutline(gear, 0.25);
+      g.add(gear);
       g.add(head, crown, brow, eyeL, eyeR);
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       this.scene.add(g);
     };
     placeStatue(0.06, -1, 1.35);
@@ -524,7 +621,89 @@ export class RaceTrack {
       this.scene.add(spire);
     }
 
-    // 6. Blue Energy Boost / Repair Rings along the track
+    // 6. Windmills, palm oases, and distant mesas for scenery depth
+    for (const t of [0.04, 0.13, 0.23, 0.30, 0.40, 0.47]) {
+      const s = this.sampleAt(t);
+      const side = t < 0.3 ? 1 : -1;
+      const wm = new THREE.Group();
+      wm.position.copy(s.pos).addScaledVector(s.right, side * (s.width * 0.5 + 40));
+      wm.position.y += 6;
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 4.2, 20, 8), ruinMat);
+      tower.position.y = 10;
+      addInkOutline(tower, 0.25);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.2, 4.5, 8), darkStoneMat);
+      roof.position.y = 22;
+      addInkOutline(roof, 0.25);
+      const hub = new THREE.Group();
+      hub.position.set(0, 18, 4.6);
+      for (let b = 0; b < 4; b++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(2.6, 15, 0.3), clothMats[b % 3]);
+        blade.position.y = 7.5;
+        const arm = new THREE.Group();
+        arm.rotation.z = (b / 4) * Math.PI * 2;
+        arm.add(blade);
+        hub.add(arm);
+      }
+      wm.add(tower, roof, hub);
+      wm.rotation.y = Math.atan2(-side, 0) + (side > 0 ? Math.PI : 0) * 0;
+      wm.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      shadowAll(wm);
+      this.scene.add(wm);
+      this.animatedProps.push({ mesh: hub, type: 'spinZ', speed: 1.1 });
+    }
+
+    for (const t of [0.02, 0.10, 0.34, 0.49, 0.52, 0.74, 0.97]) {
+      const s = this.sampleAt(t);
+      const side = (Math.floor(t * 100) % 2 === 0) ? -1 : 1;
+      const oasis = new THREE.Group();
+      oasis.position.copy(s.pos).addScaledVector(s.right, side * (s.width * 0.5 + 18));
+      oasis.position.y += 8.6;
+      const pool = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.5, 5.8, 0.3, 14),
+        new THREE.MeshBasicMaterial({ color: 0x2fd6d0 })
+      );
+      pool.position.y = 0.2;
+      addInkOutline(pool, 0.12);
+      oasis.add(pool);
+      for (let p = 0; p < 3; p++) {
+        const a = p * 2.1;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, 9 + p, 6), woodMat);
+        trunk.position.set(Math.cos(a) * 5, 4.5 + p * 0.5, Math.sin(a) * 5);
+        trunk.rotation.z = 0.15 * (p - 1);
+        addInkOutline(trunk, 0.1);
+        oasis.add(trunk);
+        for (let f = 0; f < 5; f++) {
+          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.9, 6.5, 4), leafMat);
+          frond.position.set(Math.cos(a) * 5, 9.5 + p, Math.sin(a) * 5);
+          frond.rotation.z = Math.PI / 2 - 0.35;
+          frond.rotation.y = (f / 5) * Math.PI * 2;
+          frond.translateY(3);
+          addInkOutline(frond, 0.08);
+          oasis.add(frond);
+        }
+      }
+      shadowAll(oasis);
+      this.scene.add(oasis);
+    }
+
+    for (let m = 0; m < 22; m++) {
+      const ang = (m / 22) * Math.PI * 2 + (m % 3) * 0.07;
+      const rad = 900 + (m % 4) * 130;
+      const mesa = new THREE.Group();
+      mesa.position.set(120 + Math.cos(ang) * rad, -14, Math.sin(ang) * rad);
+      const h = 60 + (m % 5) * 28;
+      const w = 70 + (m % 3) * 30;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.7, w, h, 7), mesaMat);
+      body.position.y = h * 0.5;
+      addInkOutline(body, 1.2);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.78, w * 0.7, 9, 7), darkStoneMat);
+      cap.position.y = h + 3;
+      addInkOutline(cap, 1.0);
+      mesa.add(body, cap);
+      this.scene.add(mesa);
+    }
+
+    // 7. Blue Energy Boost / Repair Rings along the track
     const gateT = [0.14, 0.37, 0.62, 0.89];
     for (const t of gateT) {
       const s = this.sampleAt(t);
@@ -533,7 +712,7 @@ export class RaceTrack {
       ringPos.y += computeBumpOffset(t, lat / (s.width * 0.5)) + 3.8;
 
       const ringMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(4.2, 0.45, 8, 20),
+        new THREE.TorusGeometry(5.4, 0.55, 8, 24),
         new THREE.MeshBasicMaterial({ color: 0x2de1fc })
       );
       ringMesh.position.copy(ringPos);
@@ -541,11 +720,32 @@ export class RaceTrack {
       addInkOutline(ringMesh, 0.14);
       this.scene.add(ringMesh);
 
+      const ringInner = new THREE.Mesh(
+        new THREE.TorusGeometry(3.7, 0.3, 8, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      ringInner.position.copy(ringPos);
+      ringInner.lookAt(new THREE.Vector3().copy(ringPos).add(s.tangent));
+      this.scene.add(ringInner);
+
+      // Chevron speed pad painted on the road beneath the gate
+      const pad = new THREE.Mesh(
+        new THREE.PlaneGeometry(9, 12),
+        new THREE.MeshBasicMaterial({ map: getHazardStripeTexture(), transparent: true, opacity: 0.85 })
+      );
+      pad.position.copy(ringPos);
+      pad.position.y -= 3.55;
+      pad.rotation.order = 'YXZ';
+      pad.rotation.x = -Math.PI / 2;
+      pad.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
+      this.scene.add(pad);
+
       this.boostGates.push({
         t,
         pos: ringPos,
-        radius: 4.9,
+        radius: 5.8,
         mesh: ringMesh,
+        inner: ringInner,
       });
     }
   }
@@ -553,11 +753,14 @@ export class RaceTrack {
   _buildPickupsAndTraps() {
     // Reward Card Rows placed along key sections
     const cardRowsT = [0.08, 0.22, 0.33, 0.46, 0.58, 0.70, 0.81, 0.93];
-    const cardGeom = new THREE.BoxGeometry(2.1, 2.8, 0.45);
+    const cardGeom = new THREE.BoxGeometry(3.2, 4.0, 0.35);
+    const beaconGeom = new THREE.CylinderGeometry(0.5, 1.5, 15, 10, 1, true);
+    const haloGeom = new THREE.TorusGeometry(2.9, 0.15, 8, 28);
+    const edgeMat = createToonMaterial(0xf6c945, { emissive: 0xf6c945, emissiveIntensity: 0.5 });
 
     cardRowsT.forEach((t, rowIdx) => {
       const s = this.sampleAt(t);
-      const lanes = [-0.48, 0, 0.48];
+      const lanes = [-0.5, 0, 0.5];
       lanes.forEach((latRatio, laneIdx) => {
         const cardId = CARD_KEYS[(rowIdx * 3 + laneIdx) % CARD_KEYS.length];
         const colorMap = {
@@ -568,17 +771,35 @@ export class RaceTrack {
           dropmine: 0xd946ef,
           siphon: 0xfacc15,
         };
-        const mat = createToonMaterial(colorMap[cardId] || 0xffcc33, {
-          emissive: colorMap[cardId] || 0xffcc33,
-          emissiveIntensity: 0.35,
-        });
-        const mesh = new THREE.Mesh(cardGeom, mat);
-        addInkOutline(mesh, 0.14);
+        const faceMat = new THREE.MeshBasicMaterial({ map: getCardFaceTexture(cardId) });
+        const cardMesh = new THREE.Mesh(cardGeom, [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat]);
+        addInkOutline(cardMesh, 0.12);
+
+        const haloMesh = new THREE.Mesh(
+          haloGeom,
+          new THREE.MeshBasicMaterial({ color: colorMap[cardId] || 0xffcc33 })
+        );
+        haloMesh.rotation.x = Math.PI / 2.4;
+
+        const beacon = new THREE.Mesh(
+          beaconGeom,
+          new THREE.MeshBasicMaterial({
+            color: colorMap[cardId] || 0xffcc33,
+            transparent: true,
+            opacity: 0.28,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        beacon.position.y = 6.5;
+
+        const mesh = new THREE.Group();
+        mesh.add(cardMesh, haloMesh, beacon);
 
         const pos = new THREE.Vector3()
           .copy(s.pos)
           .addScaledVector(s.right, latRatio * s.width * 0.5);
-        pos.y += computeBumpOffset(t, latRatio) + 2.4;
+        pos.y += computeBumpOffset(t, latRatio) + 3.3;
         mesh.position.copy(pos);
         this.scene.add(mesh);
 
@@ -589,6 +810,8 @@ export class RaceTrack {
           baseY: pos.y,
           cardId,
           mesh,
+          cardMesh,
+          haloMesh,
           cooldown: 0,
         });
       });
@@ -601,12 +824,34 @@ export class RaceTrack {
       pos.y += computeBumpOffset(t, latRatio) + 1.5;
 
       const g = new THREE.Group();
-      const orb = new THREE.Mesh(
-        new THREE.OctahedronGeometry(1.5, 0),
-        createToonMaterial(0xff3344, { emissive: 0xff2222, emissiveIntensity: 0.45 })
+      const mineBody = new THREE.Mesh(
+        new THREE.SphereGeometry(1.45, 12, 10),
+        createToonMaterial(0x3a3640, { emissive: 0x220008, emissiveIntensity: 0.4 })
       );
-      addInkOutline(orb, 0.14);
-      g.add(orb);
+      addInkOutline(mineBody, 0.14);
+      g.add(mineBody);
+      const spikeMat = createToonMaterial(0xff2a3c, { emissive: 0xff1122, emissiveIntensity: 0.7 });
+      const dirs = [
+        [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+        [0.7, 0.7, 0], [-0.7, 0.7, 0], [0, 0.7, 0.7], [0, 0.7, -0.7],
+      ];
+      for (const d of dirs) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.3, 6), spikeMat);
+        const v = new THREE.Vector3(...d).normalize();
+        spike.position.copy(v).multiplyScalar(1.85);
+        spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v);
+        g.add(spike);
+      }
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffee55 }));
+      beacon.position.y = 2.3;
+      g.add(beacon);
+      const ring = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 8),
+        new THREE.MeshBasicMaterial({ map: getDangerRingTexture(), transparent: true, depthWrite: false })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = -1.3;
+      g.add(ring);
       g.position.copy(pos);
       this.scene.add(g);
 
@@ -614,24 +859,36 @@ export class RaceTrack {
         type: 'mine',
         t,
         pos,
-        radius: 3.1,
+        radius: 3.6,
         mesh: g,
         cooldown: 0,
       });
     };
 
-    const addOilSlick = (t, latRatio, radius = 4.8) => {
+    const addOilSlick = (t, latRatio, radius = 6.4) => {
       const s = this.sampleAt(t);
       const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
-      pos.y += computeBumpOffset(t, latRatio) + 0.15;
+      pos.y += computeBumpOffset(t, latRatio) + 0.2;
 
       const slick = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius * 1.05, 0.18, 12),
-        createToonMaterial(0x1f1926, { emissive: 0x3b1d5e, emissiveIntensity: 0.25 })
+        new THREE.PlaneGeometry(radius * 2.2, radius * 2.2),
+        new THREE.MeshBasicMaterial({ map: getOilSlickTexture(), transparent: true, depthWrite: false })
       );
-      addInkOutline(slick, 0.14);
+      slick.rotation.x = -Math.PI / 2;
       slick.position.copy(pos);
       this.scene.add(slick);
+
+      // Hazard-striped warning barrels at the puddle edge
+      for (const sx of [-1, 1]) {
+        const barrel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.9, 0.9, 2.2, 8),
+          createToonMaterial(0xffffff, { map: getHazardStripeTexture() })
+        );
+        barrel.position.copy(pos).addScaledVector(s.right, sx * (radius + 1.4));
+        barrel.position.y += 1.1;
+        addInkOutline(barrel, 0.08);
+        this.scene.add(barrel);
+      }
 
       this.traps.push({
         type: 'oil',
@@ -649,13 +906,38 @@ export class RaceTrack {
       g.position.copy(s.pos);
       g.lookAt(new THREE.Vector3().copy(s.pos).add(s.tangent));
 
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.45, s.width * 0.85, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff2a55 })
+      const halfSpan = s.width * 0.5;
+      const pylonMat = createToonMaterial(0x6c6a74, { map: getStoneBrickTexture() });
+      for (const sx of [-1, 1]) {
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(3, 8, 3), pylonMat);
+        pylon.position.set(sx * (halfSpan - 1), 4, 0);
+        addInkOutline(pylon, 0.14);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a3c }));
+        lamp.position.set(sx * (halfSpan - 1), 8.8, 0);
+        g.add(pylon, lamp);
+      }
+
+      const hazard = new THREE.Mesh(
+        new THREE.PlaneGeometry(s.width * 0.92, 1.8),
+        new THREE.MeshBasicMaterial({ map: getHazardStripeTexture(), transparent: true, opacity: 0.9 })
       );
-      beam.rotation.z = Math.PI / 2;
-      beam.position.y = 2.6;
-      addInkOutline(beam, 0.12);
+      hazard.rotation.x = -Math.PI / 2;
+      hazard.position.y = 0.4;
+      g.add(hazard);
+
+      const beam = new THREE.Group();
+      const outer = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.6, 0.6, s.width * 0.9, 8),
+        new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.85 })
+      );
+      outer.rotation.z = Math.PI / 2;
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.22, s.width * 0.9, 6),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      core.rotation.z = Math.PI / 2;
+      beam.add(outer, core);
+      beam.position.y = 2.8;
       g.add(beam);
       this.scene.add(g);
 
@@ -663,7 +945,7 @@ export class RaceTrack {
         type: 'laser',
         t,
         pos: s.pos.clone(),
-        halfWidth: s.width * 0.44,
+        halfWidth: s.width * 0.46,
         tangent: s.tangent.clone(),
         right: s.right.clone(),
         mesh: g,
@@ -682,23 +964,42 @@ export class RaceTrack {
       const g = new THREE.Group();
       g.position.copy(pos);
       const vent = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.6, 3.8, 0.7, 10),
+        new THREE.CylinderGeometry(3.2, 4.6, 1.3, 10),
         createToonMaterial(0x6e3b28)
       );
+      vent.position.y = 0.4;
       addInkOutline(vent, 0.18);
-      const plume = new THREE.Mesh(
-        new THREE.ConeGeometry(2.2, 13, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff9d47, transparent: true, opacity: 0.78 })
+      const magma = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.3, 2.3, 0.3, 10),
+        new THREE.MeshBasicMaterial({ color: 0xff7a1a })
       );
-      plume.position.y = 6.5;
-      g.add(vent, plume);
+      magma.position.y = 1.1;
+      const ringDecal = new THREE.Mesh(
+        new THREE.PlaneGeometry(10, 10),
+        new THREE.MeshBasicMaterial({ map: getDangerRingTexture(), transparent: true, depthWrite: false })
+      );
+      ringDecal.rotation.x = -Math.PI / 2;
+      ringDecal.position.y = -0.1;
+      const plume = new THREE.Group();
+      const plumeOuter = new THREE.Mesh(
+        new THREE.ConeGeometry(3.0, 18, 10, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false })
+      );
+      plumeOuter.position.y = 9;
+      const plumeInner = new THREE.Mesh(
+        new THREE.ConeGeometry(1.6, 15, 8, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xffe36b, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+      );
+      plumeInner.position.y = 7.5;
+      plume.add(plumeOuter, plumeInner);
+      g.add(vent, magma, ringDecal, plume);
       this.scene.add(g);
 
       this.traps.push({
         type: 'geyser',
         t,
         pos,
-        radius: 3.6,
+        radius: 4.2,
         mesh: g,
         plume,
         phase: t * 30,
@@ -716,11 +1017,11 @@ export class RaceTrack {
     addMine(0.84, -0.28);
     addMine(0.90, 0.28);
 
-    addOilSlick(0.19, 0.25, 4.6);
-    addOilSlick(0.55, -0.35, 5.4);
-    addOilSlick(0.67, 0.30, 5.4);
-    addOilSlick(0.79, 0.0, 5.0);
-    addOilSlick(0.88, -0.22, 4.6);
+    addOilSlick(0.19, 0.25, 6.4);
+    addOilSlick(0.55, -0.35, 7.2);
+    addOilSlick(0.67, 0.30, 7.2);
+    addOilSlick(0.79, 0.0, 6.6);
+    addOilSlick(0.88, -0.22, 6.2);
 
     addLaserGate(0.78);
     addLaserGate(0.85);
@@ -739,19 +1040,36 @@ export class RaceTrack {
     g.position.copy(pos);
     let mesh;
     if (type === 'mine') {
-      mesh = new THREE.Mesh(
-        new THREE.OctahedronGeometry(1.5, 0),
-        createToonMaterial(0xd946ef, { emissive: 0xd946ef, emissiveIntensity: 0.5 })
+      mesh = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(1.45, 12, 10),
+        createToonMaterial(0x4b2a66, { emissive: 0xd946ef, emissiveIntensity: 0.6 })
       );
-      addInkOutline(mesh, 0.14);
+      addInkOutline(body, 0.14);
+      mesh.add(body);
+      const spikeMat = createToonMaterial(0xd946ef, { emissive: 0xd946ef, emissiveIntensity: 0.8 });
+      for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0]]) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.3, 6), spikeMat);
+        const v = new THREE.Vector3(...d).normalize();
+        spike.position.copy(v).multiplyScalar(1.85);
+        spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v);
+        mesh.add(spike);
+      }
+      const ring = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 8),
+        new THREE.MeshBasicMaterial({ map: getDangerRingTexture(), transparent: true, depthWrite: false })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = -1.3;
+      mesh.add(ring);
       g.position.y += 1.4;
     } else {
       mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(4.2, 4.5, 0.2, 10),
-        createToonMaterial(0x1f1926, { emissive: 0x6b21a8, emissiveIntensity: 0.3 })
+        new THREE.PlaneGeometry(14, 14),
+        new THREE.MeshBasicMaterial({ map: getOilSlickTexture(), transparent: true, depthWrite: false })
       );
-      addInkOutline(mesh, 0.12);
-      g.position.y += 0.15;
+      mesh.rotation.x = -Math.PI / 2;
+      g.position.y += 0.2;
     }
     g.add(mesh);
     this.scene.add(g);
@@ -760,7 +1078,7 @@ export class RaceTrack {
       type,
       t,
       pos: g.position.clone(),
-      radius: type === 'mine' ? 3.2 : 4.4,
+      radius: type === 'mine' ? 3.6 : 5.4,
       mesh: g,
       cooldown: 0.8, // brief grace period so dropper doesn't self-hit
       dynamicTTL: 22,
@@ -777,19 +1095,27 @@ export class RaceTrack {
         p.mesh.visible = false;
       } else {
         p.mesh.visible = true;
-        p.mesh.rotation.y += dt * 2.1;
-        p.mesh.position.y = p.baseY + Math.sin(elapsed * 3.2 + p.t * 40) * 0.45;
+        if (p.cardMesh) {
+          p.cardMesh.rotation.y += dt * 2.0;
+          p.haloMesh.rotation.z += dt * 2.6;
+          p.haloMesh.scale.setScalar(1 + Math.sin(elapsed * 4 + p.t * 30) * 0.08);
+        } else {
+          p.mesh.rotation.y += dt * 2.1;
+        }
+        p.mesh.position.y = p.baseY + Math.sin(elapsed * 3.2 + p.t * 40) * 0.5;
       }
     }
 
     // Animate boost rings
     for (const g of this.boostGates) {
       g.mesh.rotation.z += dt * 1.8;
+      if (g.inner) g.inner.rotation.z -= dt * 2.6;
     }
 
     // Animate props
     for (const ap of this.animatedProps) {
       if (ap.type === 'spinZ') ap.mesh.rotation.z += dt * ap.speed;
+      else if (ap.type === 'wave') ap.mesh.rotation.y = Math.sin(elapsed * ap.speed) * 0.25;
     }
 
     // Update traps (lasers toggle, geysers erupt, dynamic traps expire)

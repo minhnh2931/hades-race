@@ -175,12 +175,22 @@ export function createSkyEnvironment(scene) {
         float band = mix(pow(h, 0.58), floor(pow(h, 0.6) * 6.0) / 6.0, 0.25);
         vec3 col = mix(uHorizonColor, uTopColor, band);
 
-        // Crisp stylized sun disc
+        // Crisp stylized primary sun disc with halo
         float sunDot = dot(normalize(vWorldDir), normalize(uSunDir));
         if (sunDot > 0.9945) {
           col = vec3(1.0, 0.97, 0.85);
         } else if (sunDot > 0.985) {
           col = mix(col, vec3(1.0, 0.86, 0.55), 0.55);
+        } else if (sunDot > 0.96) {
+          col = mix(col, vec3(1.0, 0.82, 0.55), 0.18);
+        }
+        // Smaller warm secondary sun (Tatooine twin suns!)
+        vec3 sun2Dir = normalize(vec3(0.72, 0.42, -0.62));
+        float sun2Dot = dot(normalize(vWorldDir), sun2Dir);
+        if (sun2Dot > 0.9975) {
+          col = vec3(1.0, 0.78, 0.55);
+        } else if (sun2Dot > 0.992) {
+          col = mix(col, vec3(1.0, 0.6, 0.4), 0.5);
         }
         gl_FragColor = vec4(col, 1.0);
       }
@@ -243,7 +253,7 @@ export function createSkyEnvironment(scene) {
   sun.shadow.mapSize.height = 2048;
   sun.shadow.camera.near = 10;
   sun.shadow.camera.far = 360;
-  const d = 88;
+  const d = 105;
   sun.shadow.camera.left = -d;
   sun.shadow.camera.right = d;
   sun.shadow.camera.top = d;
