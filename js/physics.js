@@ -73,6 +73,9 @@ export class RacerEntity {
       stabilizer: 100,
       cockpit: 100,
     };
+    ['leftEngine', 'rightEngine', 'binder', 'stabilizer', 'cockpit'].forEach((k) => {
+      this.visual.setPartVisible(k, true);
+    });
     this.maxAmmo = this.weaponSpec.maxAmmo ?? 12;
     this.ammo = this.maxAmmo;
     this.boostEnergy = 70; // 0..100
@@ -133,6 +136,9 @@ export class RacerEntity {
       stabilizer: 100,
       cockpit: 100,
     };
+    ['leftEngine', 'rightEngine', 'binder', 'stabilizer', 'cockpit'].forEach((k) => {
+      this.visual.setPartVisible(k, true);
+    });
     this.ammo = this.maxAmmo;
     this.boostEnergy = 75;
     this.cards = [];
@@ -207,8 +213,9 @@ export class RacerEntity {
     this.hp = Math.max(0, this.hp - dmg);
     this.hitFlash = 0.22;
 
-    // Route part damage based on impact direction (scaled relative to maxHp so parts degrade meaningfully)
-    const partScale = (dmg / Math.max(200, this.maxHp)) * 220;
+    const prevParts = { ...this.parts };
+    // Route part damage based on impact direction so focused hits break off a part before total wreck!
+    const partScale = (dmg / Math.max(180, this.maxHp)) * 285;
     if (forcedPart && this.parts[forcedPart] !== undefined) {
       this.parts[forcedPart] = Math.max(0, this.parts[forcedPart] - partScale);
     } else if (impactPoint) {
@@ -243,6 +250,15 @@ export class RacerEntity {
       this.parts.stabilizer = Math.max(0, this.parts.stabilizer - partScale * 0.4);
     }
 
+    // Check if any part just reached 0% (100% damaged) -> detach 3D part & spawn tumbling debris!
+    for (const partKey of ['leftEngine', 'rightEngine', 'binder', 'stabilizer', 'cockpit']) {
+      if (prevParts[partKey] > 0 && this.parts[partKey] <= 0) {
+        this.visual.setPartVisible(partKey, false);
+        this._spawnBrokenPartDebris(partKey, callbacks);
+        if (callbacks.onPartBreak) callbacks.onPartBreak(this, partKey);
+      }
+    }
+
     if (this.isPlayer && callbacks.onShake && dmg > 6) {
       callbacks.onShake(Math.min(0.85, dmg * 0.025));
     }
@@ -253,6 +269,36 @@ export class RacerEntity {
       if (callbacks.onWreck) callbacks.onWreck(this, sourceName);
     }
     return dmg;
+  }
+
+  _spawnBrokenPartDebris(partKey, callbacks) {
+    if (!callbacks.dust) return;
+    const fwd = this.getForwardVec();
+    const right = this.getRightVec();
+    const proj = this.track.project(this.pos, this.trackT);
+    const floorY = proj.surfaceY;
+
+    const specs = {
+      leftEngine: { f: 2.0, r: -1.8, scale: [1.0, 1.0, 2.2], kick: -14, col: this.color },
+      rightEngine: { f: 2.0, r: 1.8, scale: [1.0, 1.0, 2.2], kick: 14, col: this.color },
+      binder: { f: 2.6, r: 0, scale: [2.4, 0.35, 0.45], kick: 0, col: 0xf6c945 },
+      stabilizer: { f: -1.8, r: 0, scale: [1.2, 0.2, 1.1], kick: 11, col: this.hull.accent ?? 0xf6c945 },
+      cockpit: { f: -1.6, r: 0, scale: [1.1, 0.65, 1.4], kick: 0, col: this.color },
+    };
+    const sp = specs[partKey] || specs.cockpit;
+    const spawnPos = this.pos.clone().addScaledVector(fwd, sp.f).addScaledVector(right, sp.r);
+    callbacks.dust.burst(spawnPos, 14, 0xff7b29);
+
+    const debrisVel = this.vel
+      .clone()
+      .multiplyScalar(0.45)
+      .addScaledVector(right, sp.kick || (Math.random() - 0.5) * 16)
+      .add(new THREE.Vector3(0, 11 + Math.random() * 5, 0));
+    callbacks.dust.spawnDebris(spawnPos, debrisVel, sp.col, sp.scale, floorY);
+    if (partKey === 'stabilizer') {
+      const debrisVel2 = debrisVel.clone().addScaledVector(right, -22);
+      callbacks.dust.spawnDebris(spawnPos, debrisVel2, sp.col, sp.scale, floorY);
+    }
   }
 
   addCard(cardId) {
@@ -283,6 +329,9 @@ export class RacerEntity {
         this.mesh.visible = true;
         this.hp = this.maxHp * 0.85;
         this.parts = { leftEngine: 85, rightEngine: 85, binder: 85, stabilizer: 85, cockpit: 85 };
+        ['leftEngine', 'rightEngine', 'binder', 'stabilizer', 'cockpit'].forEach((k) => {
+          this.visual.setPartVisible(k, true);
+        });
         const s = this.track.sampleAt(this.trackT);
         this.pos.copy(s.pos);
         this.pos.y += 2.6;
@@ -497,16 +546,39 @@ export class RacerEntity {
       ? newProj.roughness * speedRatio * this.thrusterSpec.shakeMult * stabShakeMult
       : 0.05;
 
-    // Visual smoke from damaged Left/Right Engines or Cockpit in 3D!
-    if (callbacks.dust && Math.random() < 0.25) {
-      if (leftRatio < 0.55) {
-        const lPos = this.pos.clone().addScaledVector(right, -1.75).addScaledVector(fwd, 1.8);
-        callbacks.dust.spawn(lPos, new THREE.Vector3(0, 2.5, 0), leftRatio < 0.25 ? 0x262120 : 0x5c534e, 0.55, 1.9, 0.55);
-      }
-      if (rightRatio < 0.55) {
-        const rPos = this.pos.clone().addScaledVector(right, 1.75).addScaledVector(fwd, 1.8);
-        callbacks.dust.spawn(rPos, new THREE.Vector3(0, 2.5, 0), rightRatio < 0.25 ? 0x262120 : 0x5c534e, 0.55, 1.9, 0.55);
-      }
+    // Graduated 3D smoke from ALL damaged parts (heavier damage = thicker, darker, larger clouds + sparks!)
+    if (callbacks.dust) {
+      const emitPartSmoke = (partKey, localFwd, localRight, localUp = 0.4) => {
+        const hpPct = this.parts[partKey];
+        if (hpPct >= 85) return;
+        const dmgRatio = 1 - hpPct / 100; // 0.15 .. 1.0
+        const chance = 0.14 + dmgRatio * 0.80;
+        if (Math.random() > chance) return;
+
+        const emitPos = this.pos
+          .clone()
+          .addScaledVector(fwd, localFwd)
+          .addScaledVector(right, localRight);
+        emitPos.y += localUp;
+
+        const sScale = 0.38 + dmgRatio * 1.25;
+        const eScale = 1.3 + dmgRatio * 3.8;
+        const life = 0.45 + dmgRatio * 0.65;
+        const isSpark = hpPct < 28 && Math.random() < 0.25;
+        const col = isSpark ? 0xff7b29 : hpPct > 55 ? 0xa39b93 : hpPct > 25 ? 0x4f4743 : 0x1c1716;
+        const smokeVel = new THREE.Vector3(
+          (Math.random() - 0.5) * 4,
+          2.6 + dmgRatio * 5.2,
+          (Math.random() - 0.5) * 4
+        ).addScaledVector(fwd, -this.speed * 0.16);
+        callbacks.dust.spawn(emitPos, smokeVel, col, sScale, eScale, life);
+      };
+
+      emitPartSmoke('leftEngine', 2.0, -1.75, 0.35);
+      emitPartSmoke('rightEngine', 2.0, 1.75, 0.35);
+      emitPartSmoke('binder', 2.6, 0.0, 0.35);
+      emitPartSmoke('stabilizer', -1.8, (Math.random() < 0.5 ? -1 : 1) * 1.05, 0.25);
+      emitPartSmoke('cockpit', -1.6, 0.0, 0.65);
     }
 
     // Visual roll/pitch & chassis jitter

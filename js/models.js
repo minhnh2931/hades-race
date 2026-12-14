@@ -348,15 +348,15 @@ export function createPodracerMesh(hullConfig, primaryColorHex, loadout = {}, ac
     turbines.push(turb);
   }
 
-  // --- HEAVY FRONT BULL-BAR BRIDGE FOR SPIKED RAM ---
+  // --- HEAVY FRONT BULL-BAR BRIDGE & DUAL PLASMA ENERGY BINDER GROUP ---
+  const binderGroup = new THREE.Group();
   if (loadout.armor === 'ram') {
     const bullBar = enableShadow(new THREE.Mesh(new THREE.BoxGeometry(engSpread * 2 - 0.3, 0.26, 0.28), hazardMat));
     bullBar.position.set(0, 0.25, -engLen * 0.5 - 2.9);
     addInkOutline(bullBar, 0.055);
-    hullGroup.add(bullBar);
+    binderGroup.add(bullBar);
   }
 
-  // --- ANIMATED DUAL PLASMA ENERGY BINDER ARCS BETWEEN TURBINES ---
   for (let a = 0; a < 2; a++) {
     const arc = new THREE.Mesh(
       new THREE.CylinderGeometry(a === 0 ? 0.12 : 0.06, a === 0 ? 0.12 : 0.06, engSpread * 2 - 0.65, 6),
@@ -364,47 +364,51 @@ export function createPodracerMesh(hullConfig, primaryColorHex, loadout = {}, ac
     );
     arc.rotation.z = Math.PI / 2;
     arc.position.set(0, 0.32 + (a === 0 ? 0 : 0.06), -2.65);
-    hullGroup.add(arc);
+    binderGroup.add(arc);
     plasmaArcs.push(arc);
   }
+  hullGroup.add(binderGroup);
 
   // --- SCULPTED REAR COCKPIT POD ---
   const cockpit = new THREE.Group();
   cockpit.position.set(0, 0.18, 1.72);
 
-  // Main armored chassis tub
+  // Main armored chassis tub (always stays so pod remains visible)
   const hull = enableShadow(new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.88, 2.55), mainMat));
   addInkOutline(hull, 0.065);
   cockpit.add(hull);
 
-  // Tapered armored nosecone + towing shackle
+  // Removable cockpit shell/canopy group (falls off if cockpit reaches 0%!)
+  const cockpitArmorGroup = new THREE.Group();
   const nose = enableShadow(new THREE.Mesh(new THREE.ConeGeometry(0.78, 1.45, 6), accentMat));
   nose.rotation.x = -Math.PI / 2;
   nose.position.z = -1.95;
   addInkOutline(nose, 0.06);
-  cockpit.add(nose);
+  cockpitArmorGroup.add(nose);
 
-  // Cockpit windscreen & roll-bar frame
   const windshield = enableShadow(new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.62), glassMat));
   windshield.position.set(0, 0.56, -0.58);
   windshield.rotation.x = 0.48;
   addInkOutline(windshield, 0.04);
-  cockpit.add(windshield);
+  cockpitArmorGroup.add(windshield);
 
   const rollBar = enableShadow(new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.075, 6, 12, Math.PI), darkMetalMat));
   rollBar.position.set(0, 0.52, 0.58);
   addInkOutline(rollBar, 0.038);
-  cockpit.add(rollBar);
+  cockpitArmorGroup.add(rollBar);
+  cockpit.add(cockpitArmorGroup);
 
-  // Articulated rear stabilizer flaps (tilt when steering!)
+  // Articulated rear stabilizer wings group (falls off if stabilizer reaches 0%!)
+  const stabilizerGroup = new THREE.Group();
   for (const side of [-1, 1]) {
     const flap = enableShadow(new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.12, 1.25), accentMat));
     flap.position.set(side * 1.02, 0.14, 0.48);
     flap.rotation.z = side * 0.22;
     addInkOutline(flap, 0.05);
-    cockpit.add(flap);
+    stabilizerGroup.add(flap);
     steeringFlaps.push({ mesh: flap, side });
   }
+  cockpit.add(stabilizerGroup);
 
   // Pilot + Helmet + Glowing Aviator Goggles + 4-Segment Flowing Red Scarf!
   const torso = enableShadow(new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.56), leatherMat));
@@ -548,6 +552,14 @@ export function createPodracerMesh(hullConfig, primaryColorHex, loadout = {}, ac
     root.add(customModel);
   });
 
+  const partMeshes = {
+    leftEngine: turbines[0],
+    rightEngine: turbines[1],
+    binder: binderGroup,
+    stabilizer: stabilizerGroup,
+    cockpit: cockpitArmorGroup,
+  };
+
   return {
     root,
     turbines,
@@ -556,6 +568,10 @@ export function createPodracerMesh(hullConfig, primaryColorHex, loadout = {}, ac
     rotorRings,
     scarfSegments,
     shieldMesh,
+    partMeshes,
+    setPartVisible(partKey, visible) {
+      if (partMeshes[partKey]) partMeshes[partKey].visible = visible;
+    },
     updateVisuals(dt, elapsed, { speedRatio, boostActive, steer, shieldActive, hitFlash, roughness }) {
       // Spin front intake fans
       for (const r of rotorRings) {
@@ -706,6 +722,43 @@ export class ComicDustSystem {
       });
     }
     this.cursor = 0;
+
+    // 3D tumbling debris pool for parts that break off at 100% damage!
+    this.debrisPool = [];
+    const debrisGeom = new THREE.BoxGeometry(1.1, 0.8, 1.6);
+    for (let i = 0; i < 24; i++) {
+      const dMat = createToonMaterial(0xe64b35);
+      const dMesh = new THREE.Mesh(debrisGeom, dMat);
+      addInkOutline(dMesh, 0.07);
+      dMesh.visible = false;
+      scene.add(dMesh);
+      this.debrisPool.push({
+        mesh: dMesh,
+        mat: dMat,
+        active: false,
+        life: 0,
+        maxLife: 3.4,
+        floorY: 0,
+        vel: new THREE.Vector3(),
+        spin: new THREE.Vector3(),
+      });
+    }
+    this.debrisCursor = 0;
+  }
+
+  spawnDebris(pos, vel, colorHex = 0xe64b35, scaleVec = [1, 1, 1], floorY = null) {
+    const d = this.debrisPool[this.debrisCursor];
+    this.debrisCursor = (this.debrisCursor + 1) % this.debrisPool.length;
+    d.active = true;
+    d.life = 0;
+    d.maxLife = 3.6;
+    d.floorY = floorY ?? pos.y - 2.0;
+    d.vel.copy(vel);
+    d.spin.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+    d.mat.color.setHex(colorHex);
+    d.mesh.position.copy(pos);
+    d.mesh.scale.set(scaleVec[0], scaleVec[1], scaleVec[2]);
+    d.mesh.visible = true;
   }
 
   spawn(pos, vel, colorHex = 0xf2d1a8, startScale = 0.6, endScale = 2.0, maxLife = 0.55) {
@@ -752,6 +805,32 @@ export class ComicDustSystem {
       const s = p.startScale + (p.endScale - p.startScale) * u;
       p.mesh.scale.setScalar(s);
       p.mat.opacity = Math.max(0, 1 - u * u);
+    }
+
+    for (const d of this.debrisPool) {
+      if (!d.active) continue;
+      d.life += dt;
+      if (d.life >= d.maxLife) {
+        d.active = false;
+        d.mesh.visible = false;
+        continue;
+      }
+      d.vel.y -= 28 * dt;
+      d.mesh.position.addScaledVector(d.vel, dt);
+      d.mesh.rotation.x += d.spin.x * dt;
+      d.mesh.rotation.y += d.spin.y * dt;
+      d.mesh.rotation.z += d.spin.z * dt;
+      if (d.mesh.position.y < d.floorY + 0.5) {
+        d.mesh.position.y = d.floorY + 0.5;
+        d.vel.y = Math.abs(d.vel.y) * 0.42;
+        d.vel.x *= 0.78;
+        d.vel.z *= 0.78;
+        d.spin.multiplyScalar(0.75);
+      }
+      if (d.life > d.maxLife - 0.6) {
+        const fade = (d.maxLife - d.life) / 0.6;
+        d.mesh.scale.multiplyScalar(Math.max(0.05, 0.92));
+      }
     }
   }
 }

@@ -547,6 +547,23 @@ const raceCallbacks = {
       showFeed(`🔥 ${racer.name} đã nổ máy giữa đường!`);
     }
   },
+  onPartBreak: (racer, partKey) => {
+    const names = {
+      leftEngine: 'ĐỘNG CƠ TRÁI',
+      rightEngine: 'ĐỘNG CƠ PHẢI',
+      binder: 'THANH LÁI TRƯỚC',
+      stabilizer: 'CÁNH CÂN BẰNG',
+      cockpit: 'VỎ BUỒNG LÁI',
+    };
+    const label = names[partKey] || partKey;
+    if (racer.isPlayer) {
+      podAudio.playBarrierHit();
+      raceCallbacks.onShake(0.95);
+      showFeed(`💥 ${label} HỎNG 100% — ĐÃ RƠI RA KHỎI TÀU!`);
+    } else {
+      showFeed(`🔩 ${racer.name} bị rơi ${label}!`);
+    }
+  },
   onFinish: (racer) => {
     if (racer.isPlayer) {
       showFeed(`🏁 HOÀN THÀNH! Hạng ${racer.rank}/${raceState.racers.length}!`);
@@ -1269,48 +1286,60 @@ function drawPodDamageSchematic(parts) {
   ctx.clearRect(0, 0, w, h);
 
   const blink = Math.floor(performance.now() / 220) % 2 === 0;
-  const cLeft = partColor(parts.leftEngine, blink);
-  const cRight = partColor(parts.rightEngine, blink);
-  const cBinder = partColor(parts.binder, blink);
-  const cStab = partColor(parts.stabilizer, blink);
-  const cCockpit = partColor(parts.cockpit, blink);
-
-  ctx.lineWidth = 2.2;
-  ctx.strokeStyle = '#1e1614';
-
-  // Energy Binder / Steering Bar (top front)
-  ctx.fillStyle = cBinder;
-  ctx.fillRect(28, 12, 62, 10);
-  ctx.strokeRect(28, 12, 62, 10);
-
-  // Left & Right Turbine Engines
-  for (const [x, col] of [[16, cLeft], [80, cRight]]) {
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.roundRect(x, 8, 22, 46, 6);
+  const drawPartRect = (pct, drawShapeFn) => {
+    const broken = pct <= 0;
+    ctx.save();
+    if (broken) {
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = blink ? '#ff2a3c' : '#991b1b';
+      ctx.fillStyle = 'rgba(255, 42, 60, 0.16)';
+    } else {
+      ctx.strokeStyle = '#1e1614';
+      ctx.fillStyle = partColor(pct, blink);
+    }
+    drawShapeFn();
     ctx.fill();
     ctx.stroke();
-  }
+    ctx.restore();
+  };
+
+  ctx.lineWidth = 2.2;
+
+  // Energy Binder / Steering Bar (top front)
+  drawPartRect(parts.binder, () => {
+    ctx.beginPath();
+    ctx.rect(28, 12, 62, 10);
+  });
+
+  // Left & Right Turbine Engines
+  drawPartRect(parts.leftEngine, () => {
+    ctx.beginPath();
+    ctx.roundRect(16, 8, 22, 46, 6);
+  });
+  drawPartRect(parts.rightEngine, () => {
+    ctx.beginPath();
+    ctx.roundRect(80, 8, 22, 46, 6);
+  });
 
   // Tether cables to Cockpit
+  ctx.strokeStyle = '#1e1614';
   ctx.beginPath();
   ctx.moveTo(27, 54); ctx.lineTo(50, 72);
   ctx.moveTo(91, 54); ctx.lineTo(68, 72);
   ctx.stroke();
 
   // Side Stabilizer Wings
-  ctx.fillStyle = cStab;
-  ctx.fillRect(26, 74, 20, 12);
-  ctx.strokeRect(26, 74, 20, 12);
-  ctx.fillRect(72, 74, 20, 12);
-  ctx.strokeRect(72, 74, 20, 12);
+  drawPartRect(parts.stabilizer, () => {
+    ctx.beginPath();
+    ctx.rect(26, 74, 20, 12);
+    ctx.rect(72, 74, 20, 12);
+  });
 
   // Rear Cockpit Pod
-  ctx.fillStyle = cCockpit;
-  ctx.beginPath();
-  ctx.roundRect(46, 64, 26, 34, 6);
-  ctx.fill();
-  ctx.stroke();
+  drawPartRect(parts.cockpit, () => {
+    ctx.beginPath();
+    ctx.roundRect(46, 64, 26, 34, 6);
+  });
 
   if (partsStatusEl) {
     const items = [
@@ -1324,7 +1353,8 @@ function drawPodDamageSchematic(parts) {
       .map(([lbl, val]) => {
         const pVal = Math.round(val);
         const cls = pVal <= 30 ? 'crit' : pVal <= 65 ? 'warn' : '';
-        return `<div class="part-row ${cls}"><span>${lbl}</span><span>${pVal}%</span></div>`;
+        const valText = pVal <= 0 ? 'RƠI!' : `${pVal}%`;
+        return `<div class="part-row ${cls}"><span>${lbl}</span><span>${valText}</span></div>`;
       })
       .join('');
   }
