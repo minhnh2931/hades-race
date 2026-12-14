@@ -32,10 +32,15 @@ export class BotController {
       if (tr.cooldown > 0) continue;
       if (tr.type === 'laser' && !tr.active) continue;
       const dSq = tr.pos.distanceToSquared(r.pos);
-      if (dSq < 34 * 34) {
-        const diff = new THREE.Vector3().subVectors(tr.pos, targetSample.pos);
-        const trLat = diff.dot(targetSample.right);
-        avoidLat += trLat > 0 ? -0.55 : 0.55;
+      if (dSq < 42 * 42) {
+        if (tr.type === 'laser') {
+          const beamLat = tr.currentLat ?? 0;
+          avoidLat += beamLat >= 0 ? -0.7 : 0.7;
+        } else {
+          const diff = new THREE.Vector3().subVectors(tr.pos, targetSample.pos);
+          const trLat = diff.dot(targetSample.right);
+          avoidLat += trLat > 0 ? -0.55 : 0.55;
+        }
       }
     }
 

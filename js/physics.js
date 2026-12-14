@@ -99,7 +99,7 @@ export class RacerEntity {
   placeOnGrid(slotIndex) {
     const row = Math.floor(slotIndex / 2);
     const col = slotIndex % 2 === 0 ? -1 : 1;
-    const startT = (1 - (0.008 + row * 0.006)) % 1;
+    const startT = (1 - (0.004 + row * 0.0016)) % 1;
     const s = this.track.sampleAt(startT);
     const lat = col * 8.2;
 

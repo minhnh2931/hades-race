@@ -96,9 +96,9 @@ const btnBackGarage = document.getElementById('btn-back-garage');
 
 // --- RENDERER & SCENE (WITH REAL-TIME SUN SHADOWS!) ---
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xf7d7a3, 220, 1900);
+scene.fog = new THREE.Fog(0xf7d7a3, 280, 2600);
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 2800);
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 5000);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1046,6 +1046,20 @@ function checkTrackInteractions(racer) {
     }
   }
 
+  for (const pad of track.boostPads) {
+    if (pad.pos.distanceToSquared(racer.pos) < pad.radius * pad.radius) {
+      if (!racer._lastPad || performance.now() - racer._lastPad > 1000) {
+        racer._lastPad = performance.now();
+        racer.boostEnergy = Math.min(100, racer.boostEnergy + 20);
+        racer.hyperBoostTimer = Math.max(racer.hyperBoostTimer, 1.15);
+        if (racer.isPlayer) {
+          podAudio.playBoost();
+          showFeed('⚡ TẤM TĂNG TỐC! +Nitro & Bứt tốc!');
+        }
+      }
+    }
+  }
+
   for (const gate of track.boostGates) {
     if (gate.pos.distanceToSquared(racer.pos) < gate.radius * gate.radius) {
       if (!racer._lastGate || performance.now() - racer._lastGate > 2000) {
@@ -1090,12 +1104,15 @@ function checkTrackInteractions(racer) {
         }
       }
     } else if (tr.type === 'laser' && tr.active) {
-      const along = Math.abs(racer.pos.clone().sub(tr.pos).dot(tr.tangent));
-      const lat = Math.abs(racer.pos.clone().sub(tr.pos).dot(tr.right));
-      if (along < 2.2 && lat < tr.halfWidth && racer.pos.y < tr.pos.y + 5.2) {
+      const diff = racer.pos.clone().sub(tr.pos);
+      const along = Math.abs(diff.dot(tr.tangent));
+      const signedLat = diff.dot(tr.right);
+      const beamHalf = tr.beamHalfW ?? tr.halfWidth;
+      const beamCenter = tr.currentLat ?? 0;
+      if (along < 2.4 && Math.abs(signedLat - beamCenter) < beamHalf + 1.2 && racer.pos.y < tr.pos.y + 5.6) {
         tr.cooldown = 1.2;
         if (racer.shieldTimer <= 0) {
-          racer.takeDamage(20, 'Tia Laser Cổ', raceCallbacks);
+          racer.takeDamage(20, 'Tia Laser Quét', raceCallbacks);
           racer.empTimer = 1.4;
           racer.vel.multiplyScalar(0.68);
           if (racer.isPlayer) {
@@ -1118,14 +1135,37 @@ function checkTrackInteractions(racer) {
 }
 
 // --- MINIMAP & HUD ---
+let _minimapBounds = null;
+function getMinimapBounds() {
+  if (_minimapBounds) return _minimapBounds;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const s of track.samples) {
+    if (s.pos.x < minX) minX = s.pos.x;
+    if (s.pos.x > maxX) maxX = s.pos.x;
+    if (s.pos.z < minZ) minZ = s.pos.z;
+    if (s.pos.z > maxZ) maxZ = s.pos.z;
+  }
+  const spanX = Math.max(1, maxX - minX);
+  const spanZ = Math.max(1, maxZ - minZ);
+  const span = Math.max(spanX, spanZ);
+  _minimapBounds = {
+    cx: (minX + maxX) * 0.5,
+    cz: (minZ + maxZ) * 0.5,
+    span,
+  };
+  return _minimapBounds;
+}
+
 function drawMinimap() {
   const ctx = minimapCtx;
   const w = minimapCanvas.width;
   const h = minimapCanvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  const mapX = (wx) => ((wx + 500) / 1280) * (w - 20) + 10;
-  const mapY = (wz) => ((wz + 680) / 1400) * (h - 20) + 10;
+  const b = getMinimapBounds();
+  const scale = (Math.min(w, h) - 24) / b.span;
+  const mapX = (wx) => w * 0.5 + (wx - b.cx) * scale;
+  const mapY = (wz) => h * 0.5 + (wz - b.cz) * scale;
 
   ctx.strokeStyle = '#1e1614';
   ctx.lineWidth = 7;

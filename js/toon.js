@@ -151,7 +151,7 @@ export function createSkyEnvironment(scene) {
     uSunDir: { value: new THREE.Vector3(0.45, 0.55, -0.7).normalize() },
   };
 
-  const skyGeo = new THREE.SphereGeometry(2200, 32, 20);
+  const skyGeo = new THREE.SphereGeometry(4200, 32, 20);
   const skyMat = new THREE.ShaderMaterial({
     uniforms: skyUniforms,
     side: THREE.BackSide,
@@ -201,20 +201,20 @@ export function createSkyEnvironment(scene) {
 
   // Distant colossal floating Sky Halo (homage to Red Scarf!)
   const haloGroup = new THREE.Group();
-  haloGroup.position.set(0, 340, -1100);
+  haloGroup.position.set(0, 520, -2100);
   const ringMat = createToonMaterial(0xd7a882);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(260, 18, 8, 28), ringMat);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(420, 26, 8, 28), ringMat);
   ring.rotation.x = Math.PI * 0.44;
-  addInkOutline(ring, 2.2);
+  addInkOutline(ring, 3.2);
   haloGroup.add(ring);
 
   // Towers on the halo
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
-    const h = i % 4 === 0 ? 75 : 40;
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(5, 11, h, 6), ringMat);
-    spire.position.set(Math.cos(a) * 260, h * 0.35 + Math.sin(a) * 40, Math.sin(a) * 240);
-    addInkOutline(spire, 1.5);
+    const h = i % 4 === 0 ? 110 : 60;
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(8, 16, h, 6), ringMat);
+    spire.position.set(Math.cos(a) * 420, h * 0.35 + Math.sin(a) * 64, Math.sin(a) * 390);
+    addInkOutline(spire, 2.2);
     haloGroup.add(spire);
   }
   scene.add(haloGroup);
@@ -225,7 +225,7 @@ export function createSkyEnvironment(scene) {
   for (let i = 0; i < 28; i++) {
     const cluster = new THREE.Group();
     const angle = (i / 28) * Math.PI * 2;
-    const radius = 900 + (i % 3) * 240;
+    const radius = 1800 + (i % 3) * 300;
     cluster.position.set(Math.cos(angle) * radius, 170 + (i % 4) * 45, Math.sin(angle) * radius);
     cluster.lookAt(0, cluster.position.y, 0);
 

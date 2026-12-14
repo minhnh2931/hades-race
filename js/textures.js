@@ -317,3 +317,58 @@ export function getDangerRingTexture() {
     ctx.stroke();
   }, 1, 1, true);
 }
+
+export function getBoostPadTexture() {
+  return makeCanvasTexture('boost_pad', 256, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#1b2430';
+    ctx.fillRect(0, 0, w, h);
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#0d8fb3');
+    grad.addColorStop(1, '#2de1fc');
+    ctx.fillStyle = grad;
+    ctx.fillRect(14, 14, w - 28, h - 28);
+    for (let i = 0; i < 3; i++) {
+      const y = 60 + i * 150;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, y);
+      ctx.lineTo(w - 36, y + 90);
+      ctx.lineTo(w - 36, y + 130);
+      ctx.lineTo(w * 0.5, y + 44);
+      ctx.lineTo(36, y + 130);
+      ctx.lineTo(36, y + 90);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 === 0 ? '#f6c945' : '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#1e1614';
+      ctx.stroke();
+    }
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#1e1614';
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+  }, 1, 1, true);
+}
+
+export function getTurnSignTexture() {
+  return makeCanvasTexture('turn_sign', 256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#f6c945';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#1e1614';
+    for (let i = 0; i < 3; i++) {
+      const x = 28 + i * 70;
+      ctx.beginPath();
+      ctx.moveTo(x, 20);
+      ctx.lineTo(x + 40, h * 0.5);
+      ctx.lineTo(x, h - 20);
+      ctx.lineTo(x + 20, h - 20);
+      ctx.lineTo(x + 60, h * 0.5);
+      ctx.lineTo(x + 20, 20);
+      ctx.closePath();
+      ctx.fillStyle = i === 1 ? '#e64b35' : '#1e1614';
+      ctx.fill();
+    }
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#1e1614';
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+  }, 1, 1, true);
+}

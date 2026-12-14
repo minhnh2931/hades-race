@@ -9,27 +9,37 @@ import {
   getOilSlickTexture,
   getSaltHexTexture,
   getStoneBrickTexture,
+  getBoostPadTexture,
+  getTurnSignTexture,
   getTrackDetailTexture,
 } from './textures.js';
 
 // Closed-loop control points inspired by Boonta Eve Canyon & Red Scarf biomes
 const CONTROL_POINTS = [
-  new THREE.Vector3(0, 0, 0),       // Start/Finish straight
-  new THREE.Vector3(0, 0, -240),    // Colossus Canyon entrance
-  new THREE.Vector3(90, 5, -470),
-  new THREE.Vector3(300, 14, -610),
-  new THREE.Vector3(520, 22, -480), // Boulder Rapids begins
-  new THREE.Vector3(640, 28, -230),
-  new THREE.Vector3(510, 16, 20),
-  new THREE.Vector3(670, 12, 240),
-  new THREE.Vector3(530, 2, 470),   // Moon Salt Lake begins
-  new THREE.Vector3(260, -6, 600),
-  new THREE.Vector3(-40, -6, 630),
-  new THREE.Vector3(-310, -6, 560),
-  new THREE.Vector3(-430, -2, 360), // Dry Canal Ruins begins
-  new THREE.Vector3(-310, 4, 190),
-  new THREE.Vector3(-120, 2, 160),
-  new THREE.Vector3(0, 0, 125),
+  new THREE.Vector3(0, 0, 0),
+  new THREE.Vector3(0, 0, -280),
+  new THREE.Vector3(110, 6, -580),
+  new THREE.Vector3(380, 14, -760),
+  new THREE.Vector3(720, 22, -680),
+  new THREE.Vector3(980, 32, -420),
+  new THREE.Vector3(820, 42, -120),
+  new THREE.Vector3(1060, 48, 180),
+  new THREE.Vector3(1140, 38, 520),
+  new THREE.Vector3(920, 16, 820),
+  new THREE.Vector3(560, -6, 980),
+  new THREE.Vector3(160, -8, 860),
+  new THREE.Vector3(-180, -8, 1020),
+  new THREE.Vector3(-580, -8, 920),
+  new THREE.Vector3(-860, -4, 640),
+  new THREE.Vector3(-920, 8, 280),
+  new THREE.Vector3(-680, 16, -20),
+  new THREE.Vector3(-880, 22, -340),
+  new THREE.Vector3(-660, 14, -620),
+  new THREE.Vector3(-360, 6, -460),
+  new THREE.Vector3(-320, 2, -120),
+  new THREE.Vector3(-240, 0, 180),
+  new THREE.Vector3(-80, 0, 280),
+  new THREE.Vector3(0, 0, 180),
 ];
 
 export function getBiomeAtT(t) {
@@ -46,7 +56,7 @@ export function computeBumpOffset(t, latRatio) {
   const biome = getBiomeAtT(nt);
 
   // Smooth jump ramps at specific track positions
-  const rampCenters = [0.18, 0.42, 0.87];
+  const rampCenters = [0.11, 0.28, 0.44, 0.62, 0.78, 0.94];
   let ramp = 0;
   for (const rc of rampCenters) {
     const d = Math.abs(nt - rc);
@@ -90,12 +100,65 @@ export class RaceTrack {
     this.pickups = [];
     this.traps = [];
     this.boostGates = [];
+    this.boostPads = [];
     this.animatedProps = [];
 
     this._buildSamples();
     this._buildTrackMesh();
     this._buildEnvironmentProps();
     this._buildPickupsAndTraps();
+    this._buildBoostPadsAndSigns();
+  }
+
+  _buildBoostPadsAndSigns() {
+    // Mario-Kart style turbo chevron pads painted on the road
+    const padSpecs = [
+      [0.05, 0], [0.11, -0.3], [0.21, 0.3], [0.31, 0], [0.39, -0.35], [0.44, 0.0],
+      [0.54, 0.3], [0.61, -0.3], [0.72, 0], [0.80, 0.3], [0.88, -0.3], [0.94, 0.0], [0.97, 0.35],
+    ];
+    const padTex = getBoostPadTexture();
+    for (const [t, latRatio] of padSpecs) {
+      const s = this.sampleAt(t);
+      const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
+      pos.y += computeBumpOffset(t, latRatio) + 0.2;
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(7.5, 14),
+        new THREE.MeshBasicMaterial({ map: padTex, polygonOffset: true, polygonOffsetFactor: -2 })
+      );
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
+      this.boostPads.push({ t, pos, radius: 5.8, mesh });
+    }
+
+    // Corner chevron warning signs on the outer edge of bends
+    const signTex = getTurnSignTexture();
+    for (const t of [0.09, 0.19, 0.27, 0.36, 0.48, 0.59, 0.71, 0.79, 0.88, 0.93]) {
+      const a = this.sampleAt(t).tangent;
+      const b = this.sampleAt(t + 0.012).tangent;
+      const turnY = a.y * 0 + (a.z * b.x - a.x * b.z);
+      const turnLeft = turnY > 0;
+      for (let k = 0; k < 3; k++) {
+        const st = t + k * 0.004;
+        const s = this.sampleAt(st);
+        const outer = turnLeft ? 1 : -1;
+        const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, outer * (s.width * 0.5 + 4));
+        pos.y += 5.2;
+        const sign = new THREE.Mesh(
+          new THREE.PlaneGeometry(8, 4),
+          new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide })
+        );
+        sign.position.copy(pos);
+        sign.lookAt(pos.clone().sub(s.tangent));
+        sign.scale.x = turnLeft ? -1 : 1;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 6, 6), createToonMaterial(0x6c6a74));
+        post.position.copy(pos);
+        post.position.y -= 3.2;
+        this.scene.add(sign, post);
+      }
+    }
   }
 
   _buildSamples() {
@@ -112,10 +175,12 @@ export class RaceTrack {
       const biome = getBiomeAtT(t);
       // Salt lake is super wide for drifting; aqueduct is tighter; start/finish straight is wide
       let width = TRACK_CONFIG.baseWidth;
-      if (t > 0.96 || t < 0.05) width = 50;
-      else if (biome.id === 'saltlake') width = 65;
-      else if (biome.id === 'aqueduct') width = 36;
-      else if (biome.id === 'boulders') width = 45;
+      if (t > 0.96 || t < 0.04) width = 52;
+      else if (biome.id === 'saltlake') width = 70;
+      else if (biome.id === 'aqueduct') width = 42;
+      else if (biome.id === 'boulders') width = 48;
+      else if (biome.id === 'skybridge') width = 44;
+      else if (biome.id === 'hades') width = 48;
 
       // Smooth transition at boundaries
       this.samples.push({
@@ -266,10 +331,12 @@ export class RaceTrack {
           lat = -halfW - 4.5;
           heightOffset = b.id === 'saltlake' ? 2.5 : 8.5;
           vertColor.copy(cEdge);
+          if (b.id === 'hades') vertColor.setHex(0xff5a1f);
         } else if (c === 10) {
           lat = halfW + 4.5;
           heightOffset = b.id === 'saltlake' ? 2.5 : 8.5;
           vertColor.copy(cEdge);
+          if (b.id === 'hades') vertColor.setHex(0xff5a1f);
         } else if (c === 11) {
           lat = halfW + 14;
           heightOffset = wallStepR;
@@ -357,7 +424,7 @@ export class RaceTrack {
     const saltUvs = [];
     const saltIndices = [];
     const saltStart = Math.floor(N * 0.5);
-    const saltEnd = Math.floor(N * 0.75);
+    const saltEnd = Math.floor(N * 0.68);
     for (let i = saltStart; i <= saltEnd; i++) {
       const s = this.samples[i % N];
       const halfW = s.width * 0.5;
@@ -392,10 +459,10 @@ export class RaceTrack {
     this.scene.add(edgeLines);
 
     // Add outer desert floor plane so there are never empty voids below canyon
-    const floorGeom = new THREE.PlaneGeometry(3600, 3600);
+    const floorGeom = new THREE.PlaneGeometry(7200, 7200);
     floorGeom.rotateX(-Math.PI / 2);
     const floorMesh = new THREE.Mesh(floorGeom, createToonMaterial(0xc97b52));
-    floorMesh.position.set(120, -14, 0);
+    floorMesh.position.set(100, -18, 150);
     this.scene.add(floorMesh);
   }
 
@@ -551,7 +618,7 @@ export class RaceTrack {
     placeStatue(0.20, -1, 1.2);
 
     // 3. Overhead Stone Arches (Colossus Canyon & Dry Canal Aqueduct)
-    const archPositions = [0.09, 0.16, 0.77, 0.82, 0.86, 0.91, 0.95];
+    const archPositions = [0.03, 0.06, 0.09, 0.13, 0.15, 0.37, 0.41, 0.45, 0.86, 0.88, 0.90, 0.92, 0.95, 0.97];
     for (const t of archPositions) {
       const s = this.sampleAt(t);
       const g = new THREE.Group();
@@ -587,7 +654,7 @@ export class RaceTrack {
 
     // 4. Hoodoo Rock Pillars (Boulder Rapids)
     for (let i = 0; i < 24; i++) {
-      const t = 0.255 + (i / 24) * 0.235;
+      const t = 0.18 + (i / 24) * 0.15;
       const s = this.sampleAt(t);
       const side = i % 2 === 0 ? 1 : -1;
       const dist = s.width * 0.5 + 8 + (i % 3) * 7;
@@ -610,7 +677,7 @@ export class RaceTrack {
 
     // 5. Salt Lake Crystal Spires
     for (let i = 0; i < 14; i++) {
-      const t = 0.52 + (i / 14) * 0.21;
+      const t = 0.51 + (i / 14) * 0.16;
       const s = this.sampleAt(t);
       const side = i % 2 === 0 ? -1 : 1;
       const dist = s.width * 0.5 + 11 + (i % 3) * 8;
@@ -688,9 +755,9 @@ export class RaceTrack {
 
     for (let m = 0; m < 22; m++) {
       const ang = (m / 22) * Math.PI * 2 + (m % 3) * 0.07;
-      const rad = 900 + (m % 4) * 130;
+      const rad = 1750 + (m % 4) * 170;
       const mesa = new THREE.Group();
-      mesa.position.set(120 + Math.cos(ang) * rad, -14, Math.sin(ang) * rad);
+      mesa.position.set(100 + Math.cos(ang) * rad, -18, 150 + Math.sin(ang) * rad);
       const h = 60 + (m % 5) * 28;
       const w = 70 + (m % 3) * 30;
       const body = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.7, w, h, 7), mesaMat);
@@ -704,10 +771,10 @@ export class RaceTrack {
     }
 
     // 7. Blue Energy Boost / Repair Rings along the track
-    const gateT = [0.14, 0.37, 0.62, 0.89];
+    const gateT = [0.12, 0.29, 0.45, 0.63, 0.79, 0.95];
     for (const t of gateT) {
       const s = this.sampleAt(t);
-      const lat = (t === 0.37 ? -7 : t === 0.62 ? 9 : 0);
+      const lat = ((Math.round(t * 100) % 3) - 1) * 9;
       const ringPos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, lat);
       ringPos.y += computeBumpOffset(t, lat / (s.width * 0.5)) + 3.8;
 
@@ -752,7 +819,7 @@ export class RaceTrack {
 
   _buildPickupsAndTraps() {
     // Reward Card Rows placed along key sections
-    const cardRowsT = [0.08, 0.22, 0.33, 0.46, 0.58, 0.70, 0.81, 0.93];
+    const cardRowsT = [0.03, 0.08, 0.14, 0.21, 0.27, 0.33, 0.39, 0.46, 0.53, 0.60, 0.66, 0.72, 0.79, 0.87, 0.93];
     const cardGeom = new THREE.BoxGeometry(3.2, 4.0, 0.35);
     const beaconGeom = new THREE.CylinderGeometry(0.5, 1.5, 15, 10, 1, true);
     const haloGeom = new THREE.TorusGeometry(2.9, 0.15, 8, 28);
@@ -925,18 +992,36 @@ export class RaceTrack {
       hazard.position.y = 0.4;
       g.add(hazard);
 
+      // Sliding half-track laser: 60% of the road is always open to dodge through!
+      const beamWidth = s.width * 0.4;
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(s.width * 0.96, 0.6, 0.6),
+        createToonMaterial(0x6c6a74)
+      );
+      rail.position.y = 8.2;
+      addInkOutline(rail, 0.1);
+      g.add(rail);
+
       const beam = new THREE.Group();
       const outer = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.6, 0.6, s.width * 0.9, 8),
+        new THREE.CylinderGeometry(0.6, 0.6, beamWidth, 8),
         new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.85 })
       );
       outer.rotation.z = Math.PI / 2;
       const core = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.22, s.width * 0.9, 6),
+        new THREE.CylinderGeometry(0.22, 0.22, beamWidth, 6),
         new THREE.MeshBasicMaterial({ color: 0xffffff })
       );
       core.rotation.z = Math.PI / 2;
       beam.add(outer, core);
+      for (const ex of [-1, 1]) {
+        const emitter = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffee55 }));
+        emitter.position.x = ex * (beamWidth * 0.5 + 0.4);
+        beam.add(emitter);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 5.4, 6), createToonMaterial(0x6c6a74));
+        post.position.set(ex * (beamWidth * 0.5 + 0.4), 3.0, 0);
+        beam.add(post);
+      }
       beam.position.y = 2.8;
       g.add(beam);
       this.scene.add(g);
@@ -950,6 +1035,9 @@ export class RaceTrack {
         right: s.right.clone(),
         mesh: g,
         beam,
+        beamHalfW: beamWidth * 0.5,
+        slideAmp: s.width * 0.25,
+        currentLat: 0,
         phase: t * 25,
         active: true,
         cooldown: 0,
@@ -1009,27 +1097,38 @@ export class RaceTrack {
     };
 
     // Place hazards across all 4 biomes
-    addMine(0.12, -0.32);
-    addMine(0.12, 0.35);
-    addMine(0.29, 0.15);
-    addMine(0.39, -0.25);
-    addMine(0.65, 0.0);
-    addMine(0.84, -0.28);
+    addMine(0.07, -0.32);
+    addMine(0.07, 0.35);
+    addMine(0.15, 0.15);
+    addMine(0.24, -0.25);
+    addMine(0.31, 0.3);
+    addMine(0.38, -0.2);
+    addMine(0.47, 0.25);
+    addMine(0.56, 0.0);
+    addMine(0.64, -0.3);
+    addMine(0.71, 0.3);
+    addMine(0.77, -0.25);
     addMine(0.90, 0.28);
 
-    addOilSlick(0.19, 0.25, 6.4);
+    addOilSlick(0.10, 0.25, 6.4);
+    addOilSlick(0.20, -0.3, 6.6);
+    addOilSlick(0.42, 0.30, 6.4);
     addOilSlick(0.55, -0.35, 7.2);
-    addOilSlick(0.67, 0.30, 7.2);
-    addOilSlick(0.79, 0.0, 6.6);
-    addOilSlick(0.88, -0.22, 6.2);
+    addOilSlick(0.66, 0.30, 7.2);
+    addOilSlick(0.82, 0.0, 6.6);
+    addOilSlick(0.91, -0.22, 6.2);
 
-    addLaserGate(0.78);
-    addLaserGate(0.85);
+    addLaserGate(0.42 + 0.02);
+    addLaserGate(0.75);
+    addLaserGate(0.86);
     addLaserGate(0.92);
 
-    addGeyser(0.27, -0.18);
-    addGeyser(0.35, 0.28);
-    addGeyser(0.44, -0.1);
+    addGeyser(0.18, -0.18);
+    addGeyser(0.26, 0.28);
+    addGeyser(0.32, -0.1);
+    addGeyser(0.70, 0.2);
+    addGeyser(0.74, -0.25);
+    addGeyser(0.80, 0.1);
   }
 
   /**
@@ -1137,9 +1236,11 @@ export class RaceTrack {
         tr.mesh.rotation.y += dt * 2.5;
         tr.mesh.scale.setScalar(1 + Math.sin(elapsed * 8) * 0.08);
       } else if (tr.type === 'laser') {
-        const cycle = Math.sin(elapsed * 2.1 + tr.phase);
-        tr.active = cycle > -0.15;
-        tr.beam.visible = tr.active;
+        tr.active = true;
+        tr.beam.visible = true;
+        // g.lookAt(+tangent) makes local +X = -right, so negate for world lateral offset
+        tr.currentLat = Math.sin(elapsed * 1.35 + tr.phase) * tr.slideAmp;
+        tr.beam.position.x = -tr.currentLat;
       } else if (tr.type === 'geyser') {
         const cycle = Math.sin(elapsed * 1.9 + tr.phase);
         tr.erupting = cycle > 0.25;
