@@ -63,14 +63,21 @@ export class RacerEntity {
     this.finishTime = 0;
     this.rank = 1;
 
-    // Combat & Status
+    // Combat & 5 Functional Parts (0..100%)
     this.maxHp = this.hull.stats.maxHp;
     this.hp = this.maxHp;
+    this.parts = {
+      leftEngine: 100,
+      rightEngine: 100,
+      binder: 100,
+      stabilizer: 100,
+      cockpit: 100,
+    };
     this.maxAmmo = this.weaponSpec.maxAmmo ?? 12;
     this.ammo = this.maxAmmo;
     this.boostEnergy = 70; // 0..100
     this.weaponCooldown = 0;
-    this.cards = []; // up to 2 card ids
+    this.cards = [];
 
     this.hyperBoostTimer = 0;
     this.shieldTimer = 0;
@@ -119,6 +126,13 @@ export class RacerEntity {
     this.totalProgress = startT - 1; // slightly behind start line (< 0)
     this.finished = false;
     this.hp = this.maxHp;
+    this.parts = {
+      leftEngine: 100,
+      rightEngine: 100,
+      binder: 100,
+      stabilizer: 100,
+      cockpit: 100,
+    };
     this.ammo = this.maxAmmo;
     this.boostEnergy = 75;
     this.cards = [];
@@ -142,7 +156,8 @@ export class RacerEntity {
   }
 
   /**
-   * Computes terrain-hugging aim direction + soft lock-on target ahead within ±16° cone.
+   * Computes terrain-hugging aim direction (no auto-aim lock snap so dodging works!)
+   * while returning any rival inside the forward reticle cone for HUD feedback.
    */
   getAimTargetAndDir(racers, maxRange = 135) {
     const fwdFlat = this.getForwardVec();
@@ -165,7 +180,7 @@ export class RacerEntity {
 
       const flatTo = new THREE.Vector3(toRival.x, 0, toRival.z).normalize();
       const align = flatTo.dot(fwdFlat);
-      if (align < 0.945) continue; // within ~19 deg cone
+      if (align < 0.96) continue; // ~16 deg reticle check
 
       const score = align * 120 - dist * 0.35;
       if (score > bestScore) {
@@ -174,35 +189,66 @@ export class RacerEntity {
       }
     }
 
-    if (bestTarget) {
-      // Lead slightly based on target velocity
-      const travelTime = bestTarget.pos.distanceTo(this.pos) / 230;
-      const aimPos = bestTarget.pos.clone().addScaledVector(bestTarget.vel, travelTime * 0.65);
-      const aimDir = aimPos.sub(this.pos).normalize();
-      return { target: bestTarget, dir: aimDir };
-    }
-
-    return { target: null, dir: defaultDir };
+    return { target: bestTarget, dir: defaultDir };
   }
 
   getWeight() {
     return Math.max(0.65, this.hull.stats.weight + this.armorSpec.weightBonus);
   }
 
-  takeDamage(amount, sourceName = '', callbacks = {}) {
+  /**
+   * Applies damage to total HP AND to the specific Podracer part facing the impact point!
+   */
+  takeDamage(amount, sourceName = '', callbacks = {}, impactPoint = null, forcedPart = null) {
     if (this.respawnTimer > 0 || this.finished) return 0;
     if (this.shieldTimer > 0) return 0;
 
-    const dmg = Math.max(1, amount * this.armorSpec.incomingWeaponMult);
+    const dmg = Math.max(0.5, amount * this.armorSpec.incomingWeaponMult);
     this.hp = Math.max(0, this.hp - dmg);
-    this.hitFlash = 0.28;
+    this.hitFlash = 0.22;
 
-    if (this.isPlayer && callbacks.onShake) {
-      callbacks.onShake(0.85);
+    // Route part damage based on impact direction (scaled relative to maxHp so parts degrade meaningfully)
+    const partScale = (dmg / Math.max(200, this.maxHp)) * 220;
+    if (forcedPart && this.parts[forcedPart] !== undefined) {
+      this.parts[forcedPart] = Math.max(0, this.parts[forcedPart] - partScale);
+    } else if (impactPoint) {
+      const fwd = this.getForwardVec();
+      const right = this.getRightVec();
+      const rel = new THREE.Vector3().subVectors(impactPoint, this.pos);
+      const localX = rel.dot(right);
+      const localZ = rel.dot(fwd);
+
+      if (localZ > 0.35) {
+        if (localX < -0.45) {
+          this.parts.leftEngine = Math.max(0, this.parts.leftEngine - partScale * 0.8);
+          this.parts.binder = Math.max(0, this.parts.binder - partScale * 0.35);
+        } else if (localX > 0.45) {
+          this.parts.rightEngine = Math.max(0, this.parts.rightEngine - partScale * 0.8);
+          this.parts.binder = Math.max(0, this.parts.binder - partScale * 0.35);
+        } else {
+          this.parts.binder = Math.max(0, this.parts.binder - partScale * 0.75);
+          this.parts.leftEngine = Math.max(0, this.parts.leftEngine - partScale * 0.25);
+          this.parts.rightEngine = Math.max(0, this.parts.rightEngine - partScale * 0.25);
+        }
+      } else if (Math.abs(localX) > 0.5) {
+        this.parts.stabilizer = Math.max(0, this.parts.stabilizer - partScale * 0.65);
+        if (localX < 0) this.parts.leftEngine = Math.max(0, this.parts.leftEngine - partScale * 0.45);
+        else this.parts.rightEngine = Math.max(0, this.parts.rightEngine - partScale * 0.45);
+      } else {
+        this.parts.cockpit = Math.max(0, this.parts.cockpit - partScale * 0.75);
+        this.parts.stabilizer = Math.max(0, this.parts.stabilizer - partScale * 0.35);
+      }
+    } else {
+      this.parts.cockpit = Math.max(0, this.parts.cockpit - partScale * 0.6);
+      this.parts.stabilizer = Math.max(0, this.parts.stabilizer - partScale * 0.4);
+    }
+
+    if (this.isPlayer && callbacks.onShake && dmg > 6) {
+      callbacks.onShake(Math.min(0.85, dmg * 0.025));
     }
 
     if (this.hp <= 0) {
-      this.respawnTimer = 2.4;
+      this.respawnTimer = 2.8;
       this.vel.multiplyScalar(0.18);
       if (callbacks.onWreck) callbacks.onWreck(this, sourceName);
     }
@@ -235,14 +281,16 @@ export class RacerEntity {
       this.mesh.visible = Math.floor(elapsed * 14) % 2 === 0;
       if (this.respawnTimer <= 0) {
         this.mesh.visible = true;
-        this.hp = this.maxHp * 0.75;
+        this.hp = this.maxHp * 0.85;
+        this.parts = { leftEngine: 85, rightEngine: 85, binder: 85, stabilizer: 85, cockpit: 85 };
         const s = this.track.sampleAt(this.trackT);
         this.pos.copy(s.pos);
         this.pos.y += 2.6;
-        this.vel.copy(s.tangent).multiplyScalar(28);
+        this.vel.copy(s.tangent).multiplyScalar(24);
         this.yaw = Math.atan2(-s.tangent.x, -s.tangent.z);
         this.oilTimer = 0;
         this.empTimer = 0;
+        this.spinOutTimer = 0;
       }
       return;
     }
@@ -278,58 +326,69 @@ export class RacerEntity {
     const isBoosting =
       this.hyperBoostTimer > 0 || (boost && this.boostEnergy > 4 && throttle >= 0 && this.empTimer <= 0);
 
+    const leftRatio = this.parts.leftEngine / 100;
+    const rightRatio = this.parts.rightEngine / 100;
+    const binderRatio = this.parts.binder / 100;
+    const stabRatio = this.parts.stabilizer / 100;
+    const cockpitRatio = this.parts.cockpit / 100;
+
     if (boost && this.hyperBoostTimer <= 0 && this.boostEnergy > 4 && this.empTimer <= 0) {
-      this.boostEnergy = Math.max(0, this.boostEnergy - 28 * dt);
+      this.boostEnergy = Math.max(0, this.boostEnergy - 24 * dt);
     } else {
-      this.boostEnergy = Math.min(100, this.boostEnergy + 5.5 * dt);
+      const regen = 5.0 * (0.45 + 0.55 * cockpitRatio);
+      this.boostEnergy = Math.min(100, this.boostEnergy + regen * dt);
     }
 
     const fwd = this.getForwardVec();
     const right = this.getRightVec();
 
-    const baseTopSpeed = 104 * this.hull.stats.topSpeed * this.thrusterSpec.topSpeedMult;
+    // Slower, steady, controllable Podracer pace + Part damage speed penalty!
+    const avgEngine = (leftRatio + rightRatio) * 0.5;
+    const engineSpeedFactor = 0.70 + 0.30 * avgEngine;
+    const baseTopSpeed = 66 * this.hull.stats.topSpeed * this.thrusterSpec.topSpeedMult * engineSpeedFactor;
     const topSpeed =
       this.hyperBoostTimer > 0
-        ? baseTopSpeed * 1.48
+        ? baseTopSpeed * 1.24
         : isBoosting
-          ? baseTopSpeed * (1.24 * this.thrusterSpec.boostMult)
+          ? baseTopSpeed * (1.16 * this.thrusterSpec.boostMult)
           : this.empTimer > 0
-            ? baseTopSpeed * 0.52
+            ? baseTopSpeed * 0.58
             : baseTopSpeed;
 
-    const baseAccel = 82 * this.hull.stats.accel * this.armorSpec.accelMult;
+    const baseAccel = 48 * this.hull.stats.accel * this.armorSpec.accelMult * (0.65 + 0.35 * avgEngine);
     const accelForce =
       this.hyperBoostTimer > 0
-        ? baseAccel * 1.9
+        ? baseAccel * 1.45
         : isBoosting
-          ? baseAccel * 1.5
+          ? baseAccel * 1.28
           : this.empTimer > 0
-            ? baseAccel * 0.35
+            ? baseAccel * 0.45
             : baseAccel;
 
     // Current directional speed components
     let vFwd = this.vel.dot(fwd);
     let vLat = this.vel.dot(right);
     const speedMag = Math.hypot(vFwd, vLat);
-    const speedRatio = Math.min(1.4, speedMag / 95);
+    const speedRatio = Math.min(1.4, speedMag / 68);
 
-    // Steering responsiveness + rough-terrain perturbation!
-    // Use explicit target angular velocity (rad/s) so steering is snappy and intuitive
-    const handling = this.hull.stats.handling;
-    const driftSteerBonus = brake && Math.abs(steer) > 0.2 ? 1.32 : 1.0;
-    const maxTurnRate = (1.85 * handling) * (0.68 + Math.min(1, speedMag / 28) * 0.32) * driftSteerBonus;
+    // Steering responsiveness + Part Damage Penalties (Asymmetric Engine Pull & Binder Wobble!)
+    const handling = this.hull.stats.handling * (0.50 + 0.50 * binderRatio);
+    const driftSteerBonus = brake && Math.abs(steer) > 0.2 ? 1.28 : 1.0;
+    const maxTurnRate = (1.78 * handling) * (0.70 + Math.min(1, speedMag / 24) * 0.30) * driftSteerBonus;
+    const enginePull = (rightRatio - leftRatio) * 0.42; // Damaged left pulls left (+yaw); damaged right pulls right (-yaw)
+    const binderWobble = binderRatio < 0.65 ? Math.sin(elapsed * 18) * (1 - binderRatio) * 0.38 : 0;
     const oilWobble = this.oilTimer > 0 ? Math.sin(elapsed * 14) * 0.85 : 0;
     const rockWobble =
       proj.roughness > 0.55 && !this.airborne
         ? Math.sin(elapsed * 26 + this.pos.x * 0.3) * proj.roughness * speedRatio * 0.24 * this.thrusterSpec.shakeMult
         : 0;
 
-    const spinKick = this.spinOutTimer > 0 ? this.spinOutDir * 3.6 : 0;
+    const spinKick = this.spinOutTimer > 0 ? this.spinOutDir * 3.2 : 0;
     const targetAngVel =
       this.spinOutTimer > 0
         ? spinKick
-        : -steer * maxTurnRate + oilWobble + rockWobble;
-    const steerResponse = Math.abs(steer) > 0.05 ? 10.5 : 14.0;
+        : -steer * maxTurnRate + enginePull + binderWobble + oilWobble + rockWobble;
+    const steerResponse = Math.abs(steer) > 0.05 ? (6.5 + 4.5 * binderRatio) : 13.0;
     this.angularVel += (targetAngVel - this.angularVel) * Math.min(1, dt * steerResponse);
     this.yaw += this.angularVel * dt;
 
@@ -344,18 +403,19 @@ export class RacerEntity {
     if (effectiveThrottle > 0) {
       vFwd += effectiveThrottle * accelForce * dt;
     } else if (brake || effectiveThrottle < 0) {
-      vFwd -= (brake ? 72 : 44) * dt;
+      vFwd -= (brake ? 58 : 36) * dt;
     }
 
     // Soft top-speed cap with aerodynamic drag
     if (vFwd > topSpeed) {
-      vFwd -= (vFwd - topSpeed) * Math.min(1, dt * 3.8);
+      vFwd -= (vFwd - topSpeed) * Math.min(1, dt * 4.2);
     }
-    if (vFwd < -22) vFwd = -22;
-    vFwd *= Math.exp(-0.26 * dt);
+    if (vFwd < -18) vFwd = -18;
+    vFwd *= Math.exp(-0.24 * dt);
 
-    // --- VARIABLE SLIPPERINESS & DRIFT PHYSICS ---
-    let effectiveGrip = proj.grip * this.thrusterSpec.gripMult;
+    // --- VARIABLE SLIPPERINESS & STABILIZER DAMAGE ---
+    const stabGripFactor = 0.52 + 0.48 * stabRatio;
+    let effectiveGrip = proj.grip * this.thrusterSpec.gripMult * stabGripFactor;
     if (this.hyperBoostTimer > 0) effectiveGrip = Math.max(effectiveGrip, 0.95);
     if (this.oilTimer > 0) effectiveGrip *= 0.22;
     if (this.spinOutTimer > 0) effectiveGrip *= 0.16;
@@ -424,16 +484,30 @@ export class RacerEntity {
         if (yDiff < -Math.PI) yDiff += Math.PI * 2;
         this.yaw += yDiff * Math.min(1, dt * 6.5);
         if (vOut > 14) {
-          this.takeDamage(vOut * 0.24, 'Vách đá hẻm núi', callbacks);
+          const wallHitPt = this.pos.clone().addScaledVector(newProj.sample.right, sign * 2.5);
+          this.takeDamage(vOut * 0.45, 'Vách đá hẻm núi', callbacks, wallHitPt);
           if (callbacks.onWallScrape) callbacks.onWallScrape(this, this.pos);
         }
       }
     }
 
-    // Roughness vibration (chassis + camera)
+    // Roughness vibration amplified if Stabilizer is damaged!
+    const stabShakeMult = 1 + (1 - stabRatio) * 0.95;
     this.shakeLevel = !this.airborne
-      ? newProj.roughness * speedRatio * this.thrusterSpec.shakeMult
+      ? newProj.roughness * speedRatio * this.thrusterSpec.shakeMult * stabShakeMult
       : 0.05;
+
+    // Visual smoke from damaged Left/Right Engines or Cockpit in 3D!
+    if (callbacks.dust && Math.random() < 0.25) {
+      if (leftRatio < 0.55) {
+        const lPos = this.pos.clone().addScaledVector(right, -1.75).addScaledVector(fwd, 1.8);
+        callbacks.dust.spawn(lPos, new THREE.Vector3(0, 2.5, 0), leftRatio < 0.25 ? 0x262120 : 0x5c534e, 0.55, 1.9, 0.55);
+      }
+      if (rightRatio < 0.55) {
+        const rPos = this.pos.clone().addScaledVector(right, 1.75).addScaledVector(fwd, 1.8);
+        callbacks.dust.spawn(rPos, new THREE.Vector3(0, 2.5, 0), rightRatio < 0.25 ? 0x262120 : 0x5c534e, 0.55, 1.9, 0.55);
+      }
+    }
 
     // Visual roll/pitch & chassis jitter
     const targetRoll = -steer * 0.32 * Math.min(1, speedRatio) - (vLat * 0.008);
@@ -574,10 +648,10 @@ export class ProjectileManager {
       ownerId: owner.id,
       ownerName: owner.name,
       pos: pos.clone(),
-      vel: dir.clone().multiplyScalar(255),
-      life: 1.15,
+      vel: dir.clone().multiplyScalar(128),
+      life: 1.75,
       mesh: g,
-      damage: 14,
+      damage: 28,
     });
   }
 
@@ -601,10 +675,10 @@ export class ProjectileManager {
       ownerId: owner.id,
       ownerName: owner.name,
       pos: pos.clone(),
-      vel: dir.clone().multiplyScalar(195),
-      life: 1.5,
+      vel: dir.clone().multiplyScalar(96),
+      life: 2.1,
       mesh: g,
-      damage: 38,
+      damage: 55,
     });
   }
 
@@ -708,8 +782,8 @@ export class ProjectileManager {
   }
 }
 
-export function resolveRacerCollisions(racers, dust, callbacks = {}) {
-  const radiusSum = 4.6;
+export function resolveRacerCollisions(racers, dust, callbacks = {}, dt = 0.016) {
+  const radiusSum = 4.9;
   const radiusSq = radiusSum * radiusSum;
 
   for (let i = 0; i < racers.length; i++) {
@@ -729,28 +803,31 @@ export function resolveRacerCollisions(racers, dust, callbacks = {}) {
         const dist = Math.sqrt(distSq) || 0.01;
         const nx = dx / dist;
         const nz = dz / dist;
+        const tx = -nz;
+        const tz = nx;
         const overlap = radiusSum - dist;
 
         const wA = a.getWeight();
         const wB = b.getWeight();
         const totalW = wA + wB;
 
-        // Positional separation
+        // Heavy mass-weighted shoving separation ("tì đè")
         a.pos.x -= nx * overlap * (wB / totalW);
         a.pos.z -= nz * overlap * (wB / totalW);
         b.pos.x += nx * overlap * (wA / totalW);
         b.pos.z += nz * overlap * (wA / totalW);
 
-        // Relative velocity along normal
+        // Relative velocity along normal & contact tangent (for hull-to-hull friction!)
         const rvx = b.vel.x - a.vel.x;
         const rvz = b.vel.z - a.vel.z;
         const velAlongNormal = rvx * nx + rvz * nz;
+        const velAlongTangent = rvx * tx + rvz * tz;
 
+        // Heavy low-restitution impact (0.22 -> grounded metal shove instead of bouncy ball!)
         if (velAlongNormal < 0) {
-          const restitution = 1.35;
+          const restitution = 0.22;
           const jImp = (-(1 + restitution) * velAlongNormal) / (1 / wA + 1 / wB);
 
-          // Only apply impulse to local/bot racers (remote racers sync their own physics)
           if (!a.isRemote) {
             a.vel.x -= (jImp / wA) * nx;
             a.vel.z -= (jImp / wA) * nz;
@@ -759,18 +836,29 @@ export function resolveRacerCollisions(racers, dust, callbacks = {}) {
             b.vel.x += (jImp / wB) * nx;
             b.vel.z += (jImp / wB) * nz;
           }
+        }
 
-          const impact = Math.abs(velAlongNormal);
-          if (impact > 9) {
-            const mid = new THREE.Vector3(
-              (a.pos.x + b.pos.x) * 0.5,
-              (a.pos.y + b.pos.y) * 0.5,
-              (a.pos.z + b.pos.z) * 0.5
-            );
-            if (dust) dust.burst(mid, 6, 0xffd166);
-            if (callbacks.onCollision) {
-              callbacks.onCollision(a, b, impact, mid);
-            }
+        // Hull-to-hull sliding friction & sustained pushing ("ma sát & tì đè")
+        const fricImp = (velAlongTangent * Math.min(0.45, dt * 8.0)) / (1 / wA + 1 / wB);
+        if (!a.isRemote) {
+          a.vel.x += (fricImp / wA) * tx;
+          a.vel.z += (fricImp / wA) * tz;
+        }
+        if (!b.isRemote) {
+          b.vel.x -= (fricImp / wB) * tx;
+          b.vel.z -= (fricImp / wB) * tz;
+        }
+
+        const impact = Math.abs(velAlongNormal);
+        const mid = new THREE.Vector3(
+          (a.pos.x + b.pos.x) * 0.5,
+          (a.pos.y + b.pos.y) * 0.5,
+          (a.pos.z + b.pos.z) * 0.5
+        );
+        if (impact > 4 || overlap > 0.22) {
+          if (dust && Math.random() < 0.45) dust.burst(mid, 3, 0xffd166);
+          if (callbacks.onCollision) {
+            callbacks.onCollision(a, b, impact, mid, dt);
           }
         }
       }

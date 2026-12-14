@@ -788,40 +788,39 @@ kbd {
   gap: 10px;
 }
 
-.card-slot {
-  width: 118px;
-  min-height: 78px;
-  cursor: pointer;
+.damage-hud {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+
+.parts-status {
   display: flex;
   flex-direction: column;
+  gap: 3px;
+  min-width: 122px;
+  font-size: 0.69rem;
+  font-weight: 800;
+}
+
+.part-row {
+  display: flex;
   justify-content: space-between;
-  transition: transform 0.1s ease;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  background: #fffaf0;
 }
 
-.card-slot:not(.empty):hover {
-  transform: translateY(-4px);
+.part-row.warn {
+  background: #ffe08a;
 }
 
-.card-slot.empty {
-  opacity: 0.65;
-  cursor: default;
-}
-
-.slot-key {
-  font-size: 0.68rem;
-  font-weight: 800;
-  opacity: 0.75;
-}
-
-.slot-body {
-  text-align: center;
-  font-size: 0.78rem;
-  font-weight: 800;
-}
-
-.slot-icon {
-  font-size: 1.45rem;
-  display: block;
+.part-row.crit {
+  background: #ff3b30;
+  color: #fff;
 }
 
 .hud-bottom-right {

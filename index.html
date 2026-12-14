@@ -115,9 +115,9 @@
           <div class="controls-legend">
             <div><kbd>W</kbd>/<kbd>↑</kbd> Ga • <kbd>S</kbd>/<kbd>↓</kbd> Phanh/Drift • <kbd>A</kbd><kbd>D</kbd> Lái</div>
             <div><kbd>SHIFT</kbd> Nitro • Giữ <kbd>SPACE</kbd>/<kbd>F</kbd> Bắn (qua 🔋 Tiếp Đạn)</div>
-            <div><kbd>1</kbd>/<kbd>Q</kbd> &amp; <kbd>2</kbd>/<kbd>E</kbd> Dùng Thẻ Thưởng</div>
+            <div>Va chạm húc/tì đè &amp; né chướng ngại vật trên đường đua rộng 2x!</div>
           </div>
-          <a href="editor.html" class="btn-secondary editor-link-btn">🗺️ Sửa Map 2D (Tùy chỉnh Buff &amp; Bẫy)</a>
+          <a href="editor.html" class="btn-secondary editor-link-btn">🗺️ Sửa Map 2D (Vật Cản &amp; Tiếp Đạn)</a>
         </div>
 
         <div id="tab-host" class="tab-content">
@@ -209,13 +209,9 @@
     </div>
 
     <div class="hud-bottom-center">
-      <div class="card-slot comic-box-sm empty" id="card-slot-0" data-slot="0">
-        <div class="slot-key">1 / Q</div>
-        <div class="slot-body">TRỐNG</div>
-      </div>
-      <div class="card-slot comic-box-sm empty" id="card-slot-1" data-slot="1">
-        <div class="slot-key">2 / E</div>
-        <div class="slot-body">TRỐNG</div>
+      <div class="comic-box-sm damage-hud">
+        <canvas id="pod-damage-canvas" width="118" height="106"></canvas>
+        <div id="parts-status" class="parts-status"></div>
       </div>
     </div>
 

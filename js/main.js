@@ -18,8 +18,6 @@ import { ComicDustSystem, createGaragePitBay, createPodracerMesh } from './model
 import {
   ProjectileManager,
   RacerEntity,
-  getCardMeta,
-  getRandomCardId,
   resolveRacerCollisions,
 } from './physics.js';
 import { BotController } from './ai.js';
@@ -82,7 +80,9 @@ const btnFireWeapon = document.getElementById('btn-fire-weapon');
 const txtWeaponName = document.getElementById('txt-weapon-name');
 const txtWeaponCd = document.getElementById('txt-weapon-cd');
 const surfaceAlerts = document.getElementById('surface-alerts');
-const cardSlotEls = [document.getElementById('card-slot-0'), document.getElementById('card-slot-1')];
+const podDamageCanvas = document.getElementById('pod-damage-canvas');
+const podDamageCtx = podDamageCanvas.getContext('2d');
+const partsStatusEl = document.getElementById('parts-status');
 const hudSpeed = document.getElementById('hud-speed');
 const hudGrip = document.getElementById('hud-grip');
 const hudShake = document.getElementById('hud-shake');
@@ -449,14 +449,10 @@ network.onGameEvent = (ev) => {
   const actor = raceState.racers.find((x) => x.id === ev.actorId);
   if (ev.kind === 'fire_weapon' && actor) {
     executeWeaponEffects(actor, false);
-  } else if (ev.kind === 'use_card' && actor) {
-    executeCardEffects(actor, ev.cardId, ev.targetId, false);
-  } else if (ev.kind === 'spawn_trap') {
-    track.spawnDynamicTrap(ev.trapType, new THREE.Vector3(ev.x, ev.y, ev.z), ev.t);
   } else if (ev.kind === 'hit_racer') {
     const target = raceState.racers.find((x) => x.id === ev.targetId);
     if (target && !target.isRemote) {
-      target.takeDamage(ev.dmg, ev.source, raceCallbacks);
+      target.takeDamage(ev.dmg, ev.source, raceCallbacks, actor?.pos || null);
       if (ev.emp) target.empTimer = Math.max(target.empTimer, ev.emp);
       if (ev.vy) target.vy += ev.vy;
       if (target.isPlayer) {
@@ -557,56 +553,48 @@ const raceCallbacks = {
       setTimeout(showResultsOverlay, 1100);
     }
   },
-  onCollision: (a, b, impact) => {
+  onCollision: (a, b, impact, mid, dt = 0.016) => {
     const aIsLocal = a.isPlayer || (a.isBot && (!isOnlineRace || network.isHost));
     const bIsLocal = b.isPlayer || (b.isBot && (!isOnlineRace || network.isHost));
 
-    if (a.isPlayer || b.isPlayer) {
-      podAudio.playCrash(impact > 24);
-      raceCallbacks.onShake(Math.min(1.1, impact * 0.03));
+    if ((a.isPlayer || b.isPlayer) && impact > 7) {
+      podAudio.playCrash(impact > 20);
+      raceCallbacks.onShake(Math.min(0.95, impact * 0.032));
     }
 
-    const baseDmg = Math.min(28, impact * 0.68);
+    // Gradual impact + continuous side-by-side grinding ("ma sát & tì đè") — never instant explosion!
+    const baseDmg = Math.min(26, impact * 0.44 + 14 * dt);
     if (bIsLocal && a.shieldTimer <= 0) {
       const dmgToB = baseDmg * a.armorSpec.ramDmgMult * b.armorSpec.selfDmgMult;
-      b.takeDamage(dmgToB, a.name, raceCallbacks);
+      b.takeDamage(dmgToB, a.name, raceCallbacks, mid);
     }
     if (aIsLocal && b.shieldTimer <= 0) {
       const dmgToA = baseDmg * b.armorSpec.ramDmgMult * a.armorSpec.selfDmgMult;
-      a.takeDamage(dmgToA, b.name, raceCallbacks);
-    }
-    if (a.shieldTimer > 0 && !b.isRemote) {
-      b.vel.addScaledVector(b.pos.clone().sub(a.pos).normalize(), 24);
-    }
-    if (b.shieldTimer > 0 && !a.isRemote) {
-      a.vel.addScaledVector(a.pos.clone().sub(b.pos).normalize(), 24);
+      a.takeDamage(dmgToA, b.name, raceCallbacks, mid);
     }
   },
   onProjectileHit: (proj, target) => {
     if (target.isRemote) return;
-    const dmg = target.takeDamage(proj.damage, proj.ownerName, raceCallbacks);
+    const dmg = target.takeDamage(proj.damage, proj.ownerName, raceCallbacks, proj.pos);
     if (proj.type === 'ion') {
-      target.vel.multiplyScalar(0.84);
+      target.vel.multiplyScalar(0.86);
     } else if (proj.type === 'mortar') {
       const pushDir = target.pos.clone().sub(proj.pos).setY(0).normalize();
-      target.vel.addScaledVector(pushDir, 24);
-      target.vel.multiplyScalar(0.68);
-      target.vy = 6.5;
+      target.vel.addScaledVector(pushDir, 22);
+      target.vel.multiplyScalar(0.70);
+      target.vy = 5.5;
       // Splash nearby rivals within 7.5m
       for (const other of raceState.racers) {
         if (other.id === target.id || other.id === proj.ownerId || other.isRemote || other.respawnTimer > 0) continue;
         if (other.pos.distanceTo(proj.pos) < 7.5) {
-          other.takeDamage(proj.damage * 0.6, proj.ownerName, raceCallbacks);
-          other.vel.addScaledVector(other.pos.clone().sub(proj.pos).setY(0).normalize(), 18);
+          other.takeDamage(proj.damage * 0.6, proj.ownerName, raceCallbacks, proj.pos);
+          other.vel.addScaledVector(other.pos.clone().sub(proj.pos).setY(0).normalize(), 16);
         }
       }
-    } else if (proj.type === 'rocket') {
-      target.vy = 11;
-      target.vel.multiplyScalar(0.62);
     }
     if (target.isPlayer) {
       podAudio.playCrash(true);
-      const label = proj.type === 'rocket' ? 'Tên Lửa' : proj.type === 'mortar' ? 'Đại Bác Plasma' : 'Pháo Ion';
+      const label = proj.type === 'mortar' ? 'Đại Bác Plasma' : 'Pháo Ion';
       showFeed(`🎯 Trúng ${label} từ ${proj.ownerName} (-${Math.round(dmg)} HP)!`);
     } else if (proj.ownerId === raceState.player?.id) {
       podAudio.playHitConfirm();
@@ -757,7 +745,6 @@ function startRaceWithRoster(roster) {
   raceState.elapsed = 0;
   raceState.lastCountBeep = 4;
   countdownBanner.classList.remove('hidden');
-  updateCardSlotsUI();
 }
 
 btnStartSolo.addEventListener('click', () => {
@@ -796,11 +783,12 @@ btnMute.addEventListener('click', () => {
   btnMute.textContent = podAudio.muted ? '🔇' : '🔊';
 });
 
-// --- WEAPONS & REWARD CARDS ---
+// --- WEAPONS ---
 function executeWeaponEffects(actor, broadcast = true) {
   if (!actor || actor.respawnTimer > 0) return;
   const spec = actor.weaponSpec;
-  actor.weaponCooldown = spec.cooldown;
+  const cockpitRatio = (actor.parts?.cockpit ?? 100) / 100;
+  actor.weaponCooldown = spec.cooldown * (1 + (1 - cockpitRatio) * 0.45);
   if (!actor.isRemote) {
     actor.ammo = Math.max(0, actor.ammo - 1);
   }
@@ -823,22 +811,22 @@ function executeWeaponEffects(actor, broadcast = true) {
     projectiles.spawnMortarOrb(actor, spawnPos, dir);
   } else if (spec.id === 'sidesaw') {
     if (actor.isPlayer) podAudio.playSideSaw();
-    projectiles.spawnRingEffect(actor.pos, 0xff6b2b, 10.5);
+    projectiles.spawnRingEffect(actor.pos, 0xff6b2b, 11.2);
     if (!actor.isRemote) {
       for (const other of raceState.racers) {
         if (other.id === actor.id || other.respawnTimer > 0) continue;
-        if (other.pos.distanceTo(actor.pos) < 11.2) {
+        if (other.pos.distanceTo(actor.pos) < 11.5) {
           if (other.isRemote && isOnlineRace) {
             network.sendEvent({
               kind: 'hit_racer',
               targetId: other.id,
-              dmg: 36,
+              dmg: 46,
               source: `${actor.name} (Cưa Hông)`,
             });
           } else {
-            const d = other.takeDamage(36, `${actor.name} (Cưa Hông)`, raceCallbacks);
+            const d = other.takeDamage(46, `${actor.name} (Cưa Hông)`, raceCallbacks, actor.pos);
             const push = other.pos.clone().sub(actor.pos).setY(0).normalize();
-            other.vel.addScaledVector(push, 28);
+            other.vel.addScaledVector(push, 26);
             if (actor.isPlayer && d > 0) {
               podAudio.playHitConfirm();
               triggerHitmarker(`✕ -${Math.round(d)}`);
@@ -859,17 +847,17 @@ function executeWeaponEffects(actor, broadcast = true) {
             network.sendEvent({
               kind: 'hit_racer',
               targetId: other.id,
-              dmg: 18,
+              dmg: 24,
               emp: 2.4,
               source: `${actor.name} (Xung EMP)`,
             });
           } else {
-            other.takeDamage(18, `${actor.name} (Xung EMP)`, raceCallbacks);
+            other.takeDamage(24, `${actor.name} (Xung EMP)`, raceCallbacks, actor.pos, 'binder');
             other.empTimer = 2.4;
             if (actor.isPlayer) {
               podAudio.playHitConfirm();
               triggerHitmarker('✕ EMP!');
-              showFeed(`🌀 Xung EMP làm tê liệt ${other.name}!`);
+              showFeed(`🌀 Xung EMP làm nhiễu lái ${other.name}!`);
             }
           }
         }
@@ -879,90 +867,6 @@ function executeWeaponEffects(actor, broadcast = true) {
 
   if (broadcast && isOnlineRace && !actor.isRemote) {
     network.sendEvent({ kind: 'fire_weapon', actorId: actor.id });
-  }
-}
-
-function executeCardEffects(actor, cardId, explicitTargetId = null, broadcast = true) {
-  if (!actor || actor.respawnTimer > 0) return;
-
-  if (cardId === 'hyperboost') {
-    actor.hyperBoostTimer = 3.2;
-    actor.boostEnergy = Math.min(100, actor.boostEnergy + 35);
-    if (actor.isPlayer) {
-      podAudio.playBoost();
-      showFeed('🚀 SIÊU TĂNG TỐC! Miễn nhiễm trơn trượt!');
-    }
-  } else if (cardId === 'shield') {
-    actor.shieldTimer = 5.0;
-    if (actor.isPlayer) {
-      podAudio.playCardPickup();
-      showFeed('🛡️ KHIÊN NĂNG LƯỢNG BẬT (5s)!');
-    }
-  } else if (cardId === 'repair') {
-    actor.hp = Math.min(actor.maxHp, actor.hp + actor.maxHp * 0.45);
-    actor.oilTimer = 0;
-    actor.empTimer = 0;
-    if (actor.isPlayer) {
-      podAudio.playCardPickup();
-      showFeed('🔧 SỬA CHỮA NANO (+45% Độ bền)!');
-    }
-  } else if (cardId === 'rocket') {
-    let target = raceState.racers.find((r) => r.id === explicitTargetId) || null;
-    if (!target) {
-      const rivals = raceState.racers.filter((r) => r.id !== actor.id && r.respawnTimer <= 0);
-      rivals.sort((a, b) => a.pos.distanceToSquared(actor.pos) - b.pos.distanceToSquared(actor.pos));
-      const ahead = rivals.find((r) => r.totalProgress > actor.totalProgress);
-      target = ahead || rivals[0] || null;
-    }
-    projectiles.spawnRocket(actor, target);
-    if (actor.isPlayer) {
-      podAudio.playIonShot();
-      showFeed(target ? `🎯 Phóng Tên Lửa khóa ${target.name}!` : '🎯 Phóng Tên Lửa!');
-    }
-    explicitTargetId = target?.id || null;
-  } else if (cardId === 'dropmine') {
-    const fwd = actor.getForwardVec();
-    const dropPos = actor.pos.clone().addScaledVector(fwd, -5.5);
-    const proj = track.project(dropPos, actor.trackT);
-    dropPos.y = proj.surfaceY;
-    if (!actor.isRemote) {
-      track.spawnDynamicTrap('oil', dropPos, proj.t);
-      const minePos = dropPos.clone().addScaledVector(fwd, -4.5);
-      track.spawnDynamicTrap('mine', minePos, proj.t);
-      if (isOnlineRace) {
-        network.sendEvent({ kind: 'spawn_trap', trapType: 'oil', x: dropPos.x, y: dropPos.y, z: dropPos.z, t: proj.t });
-        network.sendEvent({ kind: 'spawn_trap', trapType: 'mine', x: minePos.x, y: minePos.y, z: minePos.z, t: proj.t });
-      }
-    }
-    if (actor.isPlayer) showFeed('💣 Đã rải Vũng Dầu & Mìn phía sau!');
-  } else if (cardId === 'siphon') {
-    const rivals = raceState.racers
-      .filter((r) => r.id !== actor.id && r.respawnTimer <= 0 && r.pos.distanceTo(actor.pos) < 85)
-      .sort((a, b) => a.pos.distanceToSquared(actor.pos) - b.pos.distanceToSquared(actor.pos));
-    const victim = rivals[0];
-    if (victim) {
-      actor.boostEnergy = Math.min(100, actor.boostEnergy + 50);
-      actor.hyperBoostTimer = Math.max(actor.hyperBoostTimer, 1.5);
-      if (!actor.isRemote) {
-        if (victim.isRemote && isOnlineRace) {
-          network.sendEvent({ kind: 'hit_racer', targetId: victim.id, dmg: 12, emp: 1.5, source: `${actor.name} (Hút EMP)` });
-        } else {
-          victim.vel.multiplyScalar(0.72);
-          victim.takeDamage(12, `${actor.name} (Hút EMP)`, raceCallbacks);
-        }
-      }
-      if (actor.isPlayer) {
-        podAudio.playEmp();
-        showFeed(`🧲 Hút tốc độ từ ${victim.name}!`);
-      }
-    } else if (actor.isPlayer) {
-      actor.boostEnergy = Math.min(100, actor.boostEnergy + 35);
-      showFeed('🧲 Không có xe gần — hồi +35% Nitro!');
-    }
-  }
-
-  if (broadcast && isOnlineRace && !actor.isRemote) {
-    network.sendEvent({ kind: 'use_card', actorId: actor.id, cardId, targetId: explicitTargetId });
   }
 }
 
@@ -978,37 +882,7 @@ const raceActions = {
     }
     executeWeaponEffects(racer, true);
   },
-  useCard(racer, slotIndex) {
-    if (!raceState.started || slotIndex < 0 || slotIndex >= racer.cards.length) return;
-    const cardId = racer.cards.splice(slotIndex, 1)[0];
-    if (racer.isPlayer) updateCardSlotsUI();
-    executeCardEffects(racer, cardId, null, true);
-  },
 };
-
-function updateCardSlotsUI() {
-  const p = raceState.player;
-  for (let i = 0; i < 2; i++) {
-    const el = cardSlotEls[i];
-    const cardId = p?.cards[i];
-    if (!cardId) {
-      el.classList.add('empty');
-      el.style.background = '';
-      el.querySelector('.slot-body').innerHTML = 'TRỐNG';
-    } else {
-      const meta = getCardMeta(cardId);
-      el.classList.remove('empty');
-      el.style.background = `linear-gradient(160deg, #fffaf0 30%, ${meta.color}44 100%)`;
-      el.querySelector('.slot-body').innerHTML = `<span class="slot-icon">${meta.icon}</span>${meta.name}`;
-    }
-  }
-}
-
-cardSlotEls.forEach((el, idx) => {
-  el.addEventListener('click', () => {
-    if (raceState.player) raceActions.useCard(raceState.player, idx);
-  });
-});
 
 btnFireWeapon.addEventListener('click', () => {
   if (raceState.player) raceActions.fireWeapon(raceState.player);
@@ -1029,10 +903,6 @@ window.addEventListener('keydown', (e) => {
   if (raceState.active && raceState.started && raceState.player) {
     if (code === 'Space' || code === 'KeyF') {
       raceActions.fireWeapon(raceState.player);
-    } else if (code === 'Digit1' || code === 'KeyQ') {
-      raceActions.useCard(raceState.player, 0);
-    } else if (code === 'Digit2' || code === 'KeyE') {
-      raceActions.useCard(raceState.player, 1);
     }
   }
 });
@@ -1368,21 +1238,96 @@ function updateHUD() {
   }
 
   const alerts = [];
-  if (p.shieldTimer > 0) alerts.push(`<span class="alert-pill cyan">🛡️ KHIÊN ${p.shieldTimer.toFixed(1)}s</span>`);
-  if (p.hyperBoostTimer > 0) alerts.push(`<span class="alert-pill cyan">🚀 SIÊU TỐC</span>`);
-  if (p.spinOutTimer > 0) alerts.push(`<span class="alert-pill danger">💥 MẤT LÁI DO BOM!</span>`);
-  if (p.oilTimer > 0) alerts.push(`<span class="alert-pill danger">🛢️ DÍNH DẦU TRƠN!</span>`);
+  if (p.parts.leftEngine < 65 || p.parts.rightEngine < 65) alerts.push(`<span class="alert-pill danger">🔥 HỎNG ĐỘNG CƠ (LỆCH LÁI)</span>`);
+  if (p.parts.binder < 65) alerts.push(`<span class="alert-pill danger">🎯 HỎNG LÁI TRƯỚC</span>`);
+  if (p.parts.stabilizer < 65) alerts.push(`<span class="alert-pill warn">🛞 HỎNG CÂN BẰNG (TRƯỢT/RUNG)</span>`);
   if (p.empTimer > 0) alerts.push(`<span class="alert-pill danger">🌀 NHIỄU EMP!</span>`);
   if (p.driftAmount > 0.22) alerts.push(`<span class="alert-pill">💨 DRIFT +NITRO</span>`);
   if (p.shakeLevel > 0.48) alerts.push(`<span class="alert-pill danger">🪨 ĐỊA HÌNH RUNG MẠNH!</span>`);
-  if (p.grip < 0.5 && p.oilTimer <= 0) alerts.push(`<span class="alert-pill">❄️ MẶT ĐƯỜNG TRƠN</span>`);
+  if (p.grip < 0.5) alerts.push(`<span class="alert-pill">❄️ MẶT ĐƯỜNG TRƠN</span>`);
   surfaceAlerts.innerHTML = alerts.join('');
 
   hudSpeed.textContent = Math.round(p.speed * 3.8);
   hudGrip.textContent = `${Math.round(p.grip * 100)}%`;
   hudShake.textContent = `${Math.min(100, Math.round(p.shakeLevel * 120))}%`;
 
+  drawPodDamageSchematic(p.parts);
   drawMinimap();
+}
+
+function partColor(pct, blink) {
+  if (pct > 65) return '#34c759';
+  if (pct > 30) return '#f59e0b';
+  return blink ? '#ff2a3c' : '#b81d24';
+}
+
+function drawPodDamageSchematic(parts) {
+  if (!podDamageCtx || !parts) return;
+  const ctx = podDamageCtx;
+  const w = podDamageCanvas.width;
+  const h = podDamageCanvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const blink = Math.floor(performance.now() / 220) % 2 === 0;
+  const cLeft = partColor(parts.leftEngine, blink);
+  const cRight = partColor(parts.rightEngine, blink);
+  const cBinder = partColor(parts.binder, blink);
+  const cStab = partColor(parts.stabilizer, blink);
+  const cCockpit = partColor(parts.cockpit, blink);
+
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = '#1e1614';
+
+  // Energy Binder / Steering Bar (top front)
+  ctx.fillStyle = cBinder;
+  ctx.fillRect(28, 12, 62, 10);
+  ctx.strokeRect(28, 12, 62, 10);
+
+  // Left & Right Turbine Engines
+  for (const [x, col] of [[16, cLeft], [80, cRight]]) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.roundRect(x, 8, 22, 46, 6);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Tether cables to Cockpit
+  ctx.beginPath();
+  ctx.moveTo(27, 54); ctx.lineTo(50, 72);
+  ctx.moveTo(91, 54); ctx.lineTo(68, 72);
+  ctx.stroke();
+
+  // Side Stabilizer Wings
+  ctx.fillStyle = cStab;
+  ctx.fillRect(26, 74, 20, 12);
+  ctx.strokeRect(26, 74, 20, 12);
+  ctx.fillRect(72, 74, 20, 12);
+  ctx.strokeRect(72, 74, 20, 12);
+
+  // Rear Cockpit Pod
+  ctx.fillStyle = cCockpit;
+  ctx.beginPath();
+  ctx.roundRect(46, 64, 26, 34, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  if (partsStatusEl) {
+    const items = [
+      ['Đ.Cơ Trái', parts.leftEngine],
+      ['Đ.Cơ Phải', parts.rightEngine],
+      ['Lái Trước', parts.binder],
+      ['Cân Bằng', parts.stabilizer],
+      ['Buồng Lái', parts.cockpit],
+    ];
+    partsStatusEl.innerHTML = items
+      .map(([lbl, val]) => {
+        const pVal = Math.round(val);
+        const cls = pVal <= 30 ? 'crit' : pVal <= 65 ? 'warn' : '';
+        return `<div class="part-row ${cls}"><span>${lbl}</span><span>${pVal}%</span></div>`;
+      })
+      .join('');
+  }
 }
 
 function showResultsOverlay() {
@@ -1516,7 +1461,7 @@ function animate() {
   }
 
   if (raceState.started) {
-    resolveRacerCollisions(raceState.racers, dust, raceCallbacks);
+    resolveRacerCollisions(raceState.racers, dust, raceCallbacks, dt);
     projectiles.update(dt, raceState.racers, dust, raceCallbacks);
   }
 

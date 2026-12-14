@@ -4,8 +4,8 @@ export const TRACK_CONFIG = {
   totalLengthApprox: 7000,
   numSamples: 1200,
   totalLaps: 3,
-  baseWidth: 46,
-  wallHeight: 22,
+  baseWidth: 92,
+  wallHeight: 28,
 };
 
 export const BIOMES = [
@@ -108,31 +108,31 @@ export const POD_HULLS = [
     subtitle: 'Cân bằng • Kiểu Anakin',
     color: 0xe64b35,
     accent: 0xf6c945,
-    stats: { topSpeed: 1.0, accel: 1.0, handling: 1.0, weight: 1.0, maxHp: 100 },
+    stats: { topSpeed: 1.0, accel: 1.0, handling: 1.0, weight: 1.05, maxHp: 360 },
   },
   {
     id: 'splitx',
     name: 'Split-X Crusher',
-    subtitle: 'Hạng nặng • Đâm húc',
+    subtitle: 'Hạng nặng • Tì đè cực mạnh',
     color: 0xd97724,
     accent: 0x262322,
-    stats: { topSpeed: 0.96, accel: 0.92, handling: 0.88, weight: 1.32, maxHp: 130 },
+    stats: { topSpeed: 0.96, accel: 0.94, handling: 0.90, weight: 1.42, maxHp: 460 },
   },
   {
     id: 'turbodart',
     name: 'Azure Dart V2',
-    subtitle: 'Siêu tốc • Mỏng nhẹ',
+    subtitle: 'Nhanh nhẹn • Né đạn tốt',
     color: 0x2596be,
     accent: 0xf4f1de,
-    stats: { topSpeed: 1.08, accel: 1.08, handling: 1.08, weight: 0.80, maxHp: 85 },
+    stats: { topSpeed: 1.06, accel: 1.08, handling: 1.10, weight: 0.85, maxHp: 310 },
   },
   {
     id: 'dunewarden',
     name: 'Sand Warden',
-    subtitle: 'Bám đường • Chống rung',
+    subtitle: 'Bám đường • Chống hỏng part',
     color: 0x3b8f6e,
     accent: 0xf0b44c,
-    stats: { topSpeed: 0.98, accel: 1.02, handling: 1.14, weight: 1.05, maxHp: 110 },
+    stats: { topSpeed: 0.98, accel: 1.02, handling: 1.14, weight: 1.15, maxHp: 400 },
   },
   {
     id: 'twinviper',
@@ -140,7 +140,7 @@ export const POD_HULLS = [
     subtitle: 'Thân dài • Drift siêu mượt',
     color: 0x8b5cf6,
     accent: 0x2de1fc,
-    stats: { topSpeed: 1.05, accel: 1.04, handling: 1.12, weight: 0.94, maxHp: 95 },
+    stats: { topSpeed: 1.04, accel: 1.04, handling: 1.12, weight: 0.98, maxHp: 340 },
   },
 ];
 
@@ -202,9 +202,9 @@ export const LOADOUT_WEAPON = [
     short: 'Liên Thanh Ion',
     icon: '⚡',
     fireMode: 'auto',
-    cooldown: 0.18,
+    cooldown: 0.22,
     maxAmmo: 24,
-    desc: 'Bắn liên thanh tốc độ cao (24 viên). Trúng mục tiêu làm khựng & chậm tàu địch; qua Trạm Đạn để nạp lại.',
+    desc: 'Bắn liên thanh đạn plasma bay vừa (24 viên) — dễ né nếu lạng lái, phá động cơ đối thủ!',
   },
   {
     id: 'mortar',
@@ -212,9 +212,9 @@ export const LOADOUT_WEAPON = [
     short: 'Đại Bác Plasma',
     icon: '☄️',
     fireMode: 'single',
-    cooldown: 0.95,
+    cooldown: 1.05,
     maxAmmo: 6,
-    desc: 'Bắn từng phát đạn cầu uy lực cực lớn (6 viên) — nổ diện rộng hất văng & gây 38 sát thương!',
+    desc: 'Bắn từng quả cầu plasma chậm nhưng uy lực lớn (6 viên) — nổ đẩy văng & làm hỏng nặng bộ phận!',
   },
   {
     id: 'sidesaw',
@@ -222,9 +222,9 @@ export const LOADOUT_WEAPON = [
     short: 'Cưa Hông',
     icon: '🪚',
     fireMode: 'single',
-    cooldown: 1.0,
+    cooldown: 1.1,
     maxAmmo: 8,
-    desc: 'Phóng lưỡi plasma sang 2 bên (8 lần) — cực mạnh khi kè xe sát đối thủ (36 sát thương + đẩy văng).',
+    desc: 'Chém trực diện khi tì đè sát hông đối thủ (8 lần) — phá trực tiếp động cơ trái/phải của xe bên cạnh!',
   },
   {
     id: 'emp',
@@ -232,9 +232,9 @@ export const LOADOUT_WEAPON = [
     short: 'Xung EMP',
     icon: '🌀',
     fireMode: 'single',
-    cooldown: 1.4,
+    cooldown: 1.5,
     maxAmmo: 5,
-    desc: 'Tạo vòng xung điện quanh xe (5 lần), ngắt động cơ & làm trượt mọi xe gần trong 2.4s.',
+    desc: 'Phát xung điện tầm gần (5 lần) — làm nhiễu hệ thống lái & gây trượt xe xung quanh trong 2.4s.',
   },
 ];
 

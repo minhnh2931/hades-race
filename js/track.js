@@ -90,26 +90,6 @@ export class RaceTrack {
   }
 
   _buildBoostPadsAndSigns() {
-    // Mario-Kart style turbo chevron pads from layout
-    const padTex = getBoostPadTexture();
-    for (const item of this.layout.boostPads || []) {
-      const t = item.t;
-      const latRatio = item.lat ?? 0;
-      const s = this.sampleAt(t);
-      const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
-      pos.y += computeBumpOffset(t, latRatio) + 0.2;
-      const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(7.5, 14),
-        new THREE.MeshBasicMaterial({ map: padTex, polygonOffset: true, polygonOffsetFactor: -2 })
-      );
-      mesh.rotation.order = 'YXZ';
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
-      mesh.position.copy(pos);
-      this.scene.add(mesh);
-      this.boostPads.push({ t, pos, radius: 5.8, mesh });
-    }
-
     // Corner chevron warning signs on the outer edge of bends
     const signTex = getTurnSignTexture();
     for (const t of [0.09, 0.19, 0.27, 0.36, 0.48, 0.59, 0.71, 0.79, 0.88, 0.93]) {
@@ -150,14 +130,14 @@ export class RaceTrack {
       const up = new THREE.Vector3().crossVectors(right, tangent).normalize();
 
       const biome = getBiomeAtT(t);
-      // Salt lake is super wide for drifting; aqueduct is tighter; start/finish straight is wide
+      // 2x wider road across every biome so players have generous space to duel & dodge
       let width = TRACK_CONFIG.baseWidth;
-      if (t > 0.96 || t < 0.04) width = 52;
-      else if (biome.id === 'saltlake') width = 70;
-      else if (biome.id === 'aqueduct') width = 42;
-      else if (biome.id === 'boulders') width = 48;
-      else if (biome.id === 'skybridge') width = 44;
-      else if (biome.id === 'hades') width = 48;
+      if (t > 0.96 || t < 0.04) width = 104;
+      else if (biome.id === 'saltlake') width = 136;
+      else if (biome.id === 'aqueduct') width = 84;
+      else if (biome.id === 'boulders') width = 96;
+      else if (biome.id === 'skybridge') width = 88;
+      else if (biome.id === 'hades') width = 96;
 
       // Smooth transition at boundaries
       this.samples.push({
@@ -297,30 +277,30 @@ export class RaceTrack {
         const vertColor = new THREE.Color();
 
         if (c === 0) {
-          lat = -halfW - 36;
-          heightOffset = wallStep + 10;
+          lat = -halfW - 60;
+          heightOffset = wallStep + 14;
           vertColor.copy(cCliff).multiplyScalar(0.86);
         } else if (c === 1) {
-          lat = -halfW - 14;
-          heightOffset = wallStep;
+          lat = -halfW - 22;
+          heightOffset = wallStep + 4;
           vertColor.copy(cCliff);
         } else if (c === 2) {
-          lat = -halfW - 4.5;
-          heightOffset = b.id === 'saltlake' ? 2.5 : 8.5;
+          lat = -halfW - 6;
+          heightOffset = b.id === 'saltlake' ? 2.5 : 9.5;
           vertColor.copy(cEdge);
           if (b.id === 'hades') vertColor.setHex(0xff5a1f);
         } else if (c === 10) {
-          lat = halfW + 4.5;
-          heightOffset = b.id === 'saltlake' ? 2.5 : 8.5;
+          lat = halfW + 6;
+          heightOffset = b.id === 'saltlake' ? 2.5 : 9.5;
           vertColor.copy(cEdge);
           if (b.id === 'hades') vertColor.setHex(0xff5a1f);
         } else if (c === 11) {
-          lat = halfW + 14;
-          heightOffset = wallStepR;
+          lat = halfW + 22;
+          heightOffset = wallStepR + 4;
           vertColor.copy(cCliff);
         } else if (c === 12) {
-          lat = halfW + 36;
-          heightOffset = wallStepR + 10;
+          lat = halfW + 60;
+          heightOffset = wallStepR + 14;
           vertColor.copy(cCliff).multiplyScalar(0.86);
         } else {
           // Driveable road surface: c in [3..9] -> latRatio in [-1..+1]
@@ -747,123 +727,11 @@ export class RaceTrack {
       this.scene.add(mesa);
     }
 
-    // 7. Blue Energy Boost / Repair Rings from layout
-    for (const item of this.layout.boostGates || []) {
-      const t = item.t;
-      const latRatio = item.lat ?? 0;
-      const s = this.sampleAt(t);
-      const lat = latRatio * s.width * 0.5;
-      const ringPos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, lat);
-      ringPos.y += computeBumpOffset(t, latRatio) + 3.8;
-
-      const ringMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(5.4, 0.55, 8, 24),
-        new THREE.MeshBasicMaterial({ color: 0x2de1fc })
-      );
-      ringMesh.position.copy(ringPos);
-      ringMesh.lookAt(new THREE.Vector3().copy(ringPos).add(s.tangent));
-      addInkOutline(ringMesh, 0.14);
-      this.scene.add(ringMesh);
-
-      const ringInner = new THREE.Mesh(
-        new THREE.TorusGeometry(3.7, 0.3, 8, 20),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      ringInner.position.copy(ringPos);
-      ringInner.lookAt(new THREE.Vector3().copy(ringPos).add(s.tangent));
-      this.scene.add(ringInner);
-
-      // Chevron speed pad painted on the road beneath the gate
-      const pad = new THREE.Mesh(
-        new THREE.PlaneGeometry(9, 12),
-        new THREE.MeshBasicMaterial({ map: getHazardStripeTexture(), transparent: true, opacity: 0.85 })
-      );
-      pad.position.copy(ringPos);
-      pad.position.y -= 3.55;
-      pad.rotation.order = 'YXZ';
-      pad.rotation.x = -Math.PI / 2;
-      pad.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
-      this.scene.add(pad);
-
-      this.boostGates.push({
-        t,
-        pos: ringPos,
-        radius: 5.8,
-        mesh: ringMesh,
-        inner: ringInner,
-      });
-    }
+    // Distant mesas and spires complete the desert horizon
   }
 
   _buildPickupsAndTraps() {
-    // 1. Reward Cards from layout
-    const cardGeom = new THREE.BoxGeometry(3.2, 4.0, 0.35);
-    const beaconGeom = new THREE.CylinderGeometry(0.5, 1.5, 15, 10, 1, true);
-    const haloGeom = new THREE.TorusGeometry(2.9, 0.15, 8, 28);
-    const edgeMat = createToonMaterial(0xf6c945, { emissive: 0xf6c945, emissiveIntensity: 0.5 });
-
-    (this.layout.pickups || []).forEach((item, idx) => {
-      const t = item.t;
-      const latRatio = item.lat ?? 0;
-      const s = this.sampleAt(t);
-      const cardId =
-        item.cardId && item.cardId !== 'random'
-          ? item.cardId
-          : CARD_KEYS[idx % CARD_KEYS.length];
-      const colorMap = {
-        hyperboost: 0xff7b29,
-        shield: 0x2dc7ff,
-        rocket: 0xe63946,
-        repair: 0x34c759,
-        dropmine: 0xd946ef,
-        siphon: 0xfacc15,
-      };
-      const faceMat = new THREE.MeshBasicMaterial({ map: getCardFaceTexture(cardId) });
-      const cardMesh = new THREE.Mesh(cardGeom, [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat]);
-      addInkOutline(cardMesh, 0.12);
-
-      const haloMesh = new THREE.Mesh(
-        haloGeom,
-        new THREE.MeshBasicMaterial({ color: colorMap[cardId] || 0xffcc33 })
-      );
-      haloMesh.rotation.x = Math.PI / 2.4;
-
-      const beacon = new THREE.Mesh(
-        beaconGeom,
-        new THREE.MeshBasicMaterial({
-          color: colorMap[cardId] || 0xffcc33,
-          transparent: true,
-          opacity: 0.28,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        })
-      );
-      beacon.position.y = 6.5;
-
-      const mesh = new THREE.Group();
-      mesh.add(cardMesh, haloMesh, beacon);
-
-      const pos = new THREE.Vector3()
-        .copy(s.pos)
-        .addScaledVector(s.right, latRatio * s.width * 0.5);
-      pos.y += computeBumpOffset(t, latRatio) + 3.3;
-      mesh.position.copy(pos);
-      this.scene.add(mesh);
-
-      this.pickups.push({
-        id: `card_${idx}`,
-        t,
-        pos,
-        baseY: pos.y,
-        cardId,
-        mesh,
-        cardMesh,
-        haloMesh,
-        cooldown: 0,
-      });
-    });
-
-    // 2. Ammo Reload Depots from layout
+    // 1. Ammo Reload Depots from layout (cards/bombs/boosts removed per design!)
     const ammoTex = getAmmoDepotTexture();
     const ammoPadMat = new THREE.MeshBasicMaterial({ map: ammoTex, polygonOffset: true, polygonOffsetFactor: -2 });
     const ammoCrateMat = createToonMaterial(0x34c759, { map: ammoTex, emissive: 0x1e7e34, emissiveIntensity: 0.35 });
@@ -877,22 +745,22 @@ export class RaceTrack {
       const g = new THREE.Group();
       g.position.copy(pos);
 
-      const pad = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 9.5), ammoPadMat);
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), ammoPadMat);
       pad.rotation.order = 'YXZ';
       pad.rotation.x = -Math.PI / 2;
       pad.rotation.y = Math.atan2(-s.tangent.x, -s.tangent.z);
       g.add(pad);
 
-      const crate = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.8, 2.8), ammoCrateMat);
-      crate.position.y = 3.2;
-      addInkOutline(crate, 0.12);
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.2, 3.2), ammoCrateMat);
+      crate.position.y = 3.4;
+      addInkOutline(crate, 0.14);
       g.add(crate);
 
       const beacon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.6, 1.8, 16, 10, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0x34c759, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide })
+        new THREE.CylinderGeometry(0.7, 2.1, 18, 10, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x34c759, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })
       );
-      beacon.position.y = 8;
+      beacon.position.y = 9;
       g.add(beacon);
 
       this.scene.add(g);
@@ -900,246 +768,47 @@ export class RaceTrack {
         t,
         pos,
         crate,
-        radius: 6.2,
+        radius: 6.8,
         cooldown: 0,
       });
     }
 
-    // Track Traps: Proximity Mines, Oil Slicks, Laser Gates, Heat Geysers
-    const addMine = (t, latRatio) => {
+    // 2. Solid Hard Obstacles (Armored Roadblocks & Canyon Rock Pillars)
+    const addBarrier = (t, latRatio, idx) => {
       const s = this.sampleAt(t);
       const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
-      pos.y += computeBumpOffset(t, latRatio) + 1.5;
-
-      const g = new THREE.Group();
-      const mineBody = new THREE.Mesh(
-        new THREE.SphereGeometry(1.45, 12, 10),
-        createToonMaterial(0x3a3640, { emissive: 0x220008, emissiveIntensity: 0.4 })
-      );
-      addInkOutline(mineBody, 0.14);
-      g.add(mineBody);
-      const spikeMat = createToonMaterial(0xff2a3c, { emissive: 0xff1122, emissiveIntensity: 0.7 });
-      const dirs = [
-        [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
-        [0.7, 0.7, 0], [-0.7, 0.7, 0], [0, 0.7, 0.7], [0, 0.7, -0.7],
-      ];
-      for (const d of dirs) {
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.3, 6), spikeMat);
-        const v = new THREE.Vector3(...d).normalize();
-        spike.position.copy(v).multiplyScalar(1.85);
-        spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v);
-        g.add(spike);
-      }
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffee55 }));
-      beacon.position.y = 2.3;
-      g.add(beacon);
-      const ring = new THREE.Mesh(
-        new THREE.PlaneGeometry(8, 8),
-        new THREE.MeshBasicMaterial({ map: getDangerRingTexture(), transparent: true, depthWrite: false })
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = -1.3;
-      g.add(ring);
-      g.position.copy(pos);
-      this.scene.add(g);
-
-      this.traps.push({
-        type: 'mine',
-        t,
-        pos,
-        radius: 3.6,
-        mesh: g,
-        cooldown: 0,
-      });
-    };
-
-    const addOilSlick = (t, latRatio, radius = 6.4) => {
-      const s = this.sampleAt(t);
-      const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
-      pos.y += computeBumpOffset(t, latRatio) + 0.2;
-
-      const slick = new THREE.Mesh(
-        new THREE.PlaneGeometry(radius * 2.2, radius * 2.2),
-        new THREE.MeshBasicMaterial({ map: getOilSlickTexture(), transparent: true, depthWrite: false })
-      );
-      slick.rotation.x = -Math.PI / 2;
-      slick.position.copy(pos);
-      this.scene.add(slick);
-
-      // Hazard-striped warning barrels at the puddle edge
-      for (const sx of [-1, 1]) {
-        const barrel = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.9, 0.9, 2.2, 8),
-          createToonMaterial(0xffffff, { map: getHazardStripeTexture() })
-        );
-        barrel.position.copy(pos).addScaledVector(s.right, sx * (radius + 1.4));
-        barrel.position.y += 1.1;
-        addInkOutline(barrel, 0.08);
-        this.scene.add(barrel);
-      }
-
-      this.traps.push({
-        type: 'oil',
-        t,
-        pos,
-        radius,
-        mesh: slick,
-        cooldown: 0,
-      });
-    };
-
-    const addLaserGate = (t) => {
-      const s = this.sampleAt(t);
-      const g = new THREE.Group();
-      g.position.copy(s.pos);
-      g.lookAt(new THREE.Vector3().copy(s.pos).add(s.tangent));
-
-      const halfSpan = s.width * 0.5;
-      const pylonMat = createToonMaterial(0x6c6a74, { map: getStoneBrickTexture() });
-      for (const sx of [-1, 1]) {
-        const pylon = new THREE.Mesh(new THREE.BoxGeometry(3, 8, 3), pylonMat);
-        pylon.position.set(sx * (halfSpan - 1), 4, 0);
-        addInkOutline(pylon, 0.14);
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a3c }));
-        lamp.position.set(sx * (halfSpan - 1), 8.8, 0);
-        g.add(pylon, lamp);
-      }
-
-      const hazard = new THREE.Mesh(
-        new THREE.PlaneGeometry(s.width * 0.92, 1.8),
-        new THREE.MeshBasicMaterial({ map: getHazardStripeTexture(), transparent: true, opacity: 0.9 })
-      );
-      hazard.rotation.x = -Math.PI / 2;
-      hazard.position.y = 0.4;
-      g.add(hazard);
-
-      // Sliding half-track laser: 60% of the road is always open to dodge through!
-      const beamWidth = s.width * 0.4;
-      const rail = new THREE.Mesh(
-        new THREE.BoxGeometry(s.width * 0.96, 0.6, 0.6),
-        createToonMaterial(0x6c6a74)
-      );
-      rail.position.y = 8.2;
-      addInkOutline(rail, 0.1);
-      g.add(rail);
-
-      const beam = new THREE.Group();
-      const outer = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.6, 0.6, beamWidth, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.85 })
-      );
-      outer.rotation.z = Math.PI / 2;
-      const core = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.22, beamWidth, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffffff })
-      );
-      core.rotation.z = Math.PI / 2;
-      beam.add(outer, core);
-      for (const ex of [-1, 1]) {
-        const emitter = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffee55 }));
-        emitter.position.x = ex * (beamWidth * 0.5 + 0.4);
-        beam.add(emitter);
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 5.4, 6), createToonMaterial(0x6c6a74));
-        post.position.set(ex * (beamWidth * 0.5 + 0.4), 3.0, 0);
-        beam.add(post);
-      }
-      beam.position.y = 2.8;
-      g.add(beam);
-      this.scene.add(g);
-
-      this.traps.push({
-        type: 'laser',
-        t,
-        pos: s.pos.clone(),
-        halfWidth: s.width * 0.46,
-        tangent: s.tangent.clone(),
-        right: s.right.clone(),
-        mesh: g,
-        beam,
-        beamHalfW: beamWidth * 0.5,
-        slideAmp: s.width * 0.25,
-        currentLat: 0,
-        phase: t * 25,
-        active: true,
-        cooldown: 0,
-      });
-    };
-
-    const addGeyser = (t, latRatio) => {
-      const s = this.sampleAt(t);
-      const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
-      pos.y += computeBumpOffset(t, latRatio) + 0.25;
-
-      const g = new THREE.Group();
-      g.position.copy(pos);
-      const vent = new THREE.Mesh(
-        new THREE.CylinderGeometry(3.2, 4.6, 1.3, 10),
-        createToonMaterial(0x6e3b28)
-      );
-      vent.position.y = 0.4;
-      addInkOutline(vent, 0.18);
-      const magma = new THREE.Mesh(
-        new THREE.CylinderGeometry(2.3, 2.3, 0.3, 10),
-        new THREE.MeshBasicMaterial({ color: 0xff7a1a })
-      );
-      magma.position.y = 1.1;
-      const ringDecal = new THREE.Mesh(
-        new THREE.PlaneGeometry(10, 10),
-        new THREE.MeshBasicMaterial({ map: getDangerRingTexture(), transparent: true, depthWrite: false })
-      );
-      ringDecal.rotation.x = -Math.PI / 2;
-      ringDecal.position.y = -0.1;
-      const plume = new THREE.Group();
-      const plumeOuter = new THREE.Mesh(
-        new THREE.ConeGeometry(3.0, 18, 10, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false })
-      );
-      plumeOuter.position.y = 9;
-      const plumeInner = new THREE.Mesh(
-        new THREE.ConeGeometry(1.6, 15, 8, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0xffe36b, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
-      );
-      plumeInner.position.y = 7.5;
-      plume.add(plumeOuter, plumeInner);
-      g.add(vent, magma, ringDecal, plume);
-      this.scene.add(g);
-
-      this.traps.push({
-        type: 'geyser',
-        t,
-        pos,
-        radius: 4.2,
-        mesh: g,
-        plume,
-        phase: t * 30,
-        erupting: false,
-        cooldown: 0,
-      });
-    };
-
-    const addBarrier = (t, latRatio) => {
-      const s = this.sampleAt(t);
-      const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.right, latRatio * s.width * 0.5);
-      pos.y += computeBumpOffset(t, latRatio) + 1.8;
+      pos.y += computeBumpOffset(t, latRatio) + 2.0;
 
       const g = new THREE.Group();
       g.position.copy(pos);
       g.lookAt(new THREE.Vector3().copy(pos).add(s.tangent));
 
-      const wall = new THREE.Mesh(
-        new THREE.BoxGeometry(7.2, 3.6, 2.4),
-        createToonMaterial(0xffffff, { map: getBarrierTexture() })
-      );
-      wall.castShadow = true;
-      wall.receiveShadow = true;
-      addInkOutline(wall, 0.14);
-      g.add(wall);
+      if (idx % 2 === 0) {
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(8.2, 4.2, 3.0),
+          createToonMaterial(0xffffff, { map: getBarrierTexture() })
+        );
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        addInkOutline(wall, 0.15);
+        g.add(wall);
 
-      // Warning top beacons on barrier corners
-      for (const sx of [-2.8, 2.8]) {
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.8, 6), new THREE.MeshBasicMaterial({ color: 0xffaa2b }));
-        cap.position.set(sx, 2.1, 0);
-        g.add(cap);
+        for (const sx of [-3.2, 3.2]) {
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0xffaa2b }));
+          cap.position.set(sx, 2.5, 0);
+          g.add(cap);
+        }
+      } else {
+        // Sculpted desert rock boulder obstacle
+        const rock = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(3.8, 0),
+          createToonMaterial(0xb86d46, { map: getStoneBrickTexture() })
+        );
+        rock.scale.set(1.2, 0.95, 1.0);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        addInkOutline(rock, 0.16);
+        g.add(rock);
       }
       this.scene.add(g);
 
@@ -1147,21 +816,17 @@ export class RaceTrack {
         type: 'barrier',
         t,
         pos,
-        radius: 4.5,
+        radius: 5.0,
         mesh: g,
         cooldown: 0,
       });
     };
 
-    // Instantiate traps from layout (editable in editor.html!)
-    for (const item of this.layout.traps || []) {
-      const lat = item.lat ?? 0;
-      if (item.type === 'barrier') addBarrier(item.t, lat);
-      else if (item.type === 'mine') addMine(item.t, lat);
-      else if (item.type === 'oil') addOilSlick(item.t, lat, 6.6);
-      else if (item.type === 'laser') addLaserGate(item.t);
-      else if (item.type === 'geyser') addGeyser(item.t, lat);
-    }
+    (this.layout.traps || []).forEach((item, idx) => {
+      if (item.type === 'barrier') {
+        addBarrier(item.t, item.lat ?? 0, idx);
+      }
+    });
   }
 
   /**

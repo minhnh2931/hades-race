@@ -12,11 +12,8 @@ const ctx = canvas.getContext('2d');
 const hoverInfo = document.getElementById('hover-info');
 const statsBox = document.getElementById('stats-box');
 const toastEl = document.getElementById('toast');
-const cardTypeWrap = document.getElementById('card-type-wrap');
-const cardTypeSelect = document.getElementById('card-type-select');
 const biomeLegend = document.getElementById('biome-legend');
 
-// Build exact matching spline from shared coords
 const controlPts = TRACK_SPLINE_COORDS.map(([x, y, z]) => new THREE.Vector3(x, y, z));
 const spline = new THREE.CatmullRomCurve3(controlPts, true, 'catmullrom', 0.45);
 const worldUp = new THREE.Vector3(0, 1, 0);
@@ -27,13 +24,13 @@ function getBiomeAtT(t) {
 }
 
 function getWidthAtT(t, biome) {
-  if (t > 0.96 || t < 0.04) return 52;
-  if (biome.id === 'saltlake') return 70;
-  if (biome.id === 'aqueduct') return 42;
-  if (biome.id === 'boulders') return 48;
-  if (biome.id === 'skybridge') return 44;
-  if (biome.id === 'hades') return 48;
-  return 46;
+  if (t > 0.96 || t < 0.04) return 104;
+  if (biome.id === 'saltlake') return 136;
+  if (biome.id === 'aqueduct') return 84;
+  if (biome.id === 'boulders') return 96;
+  if (biome.id === 'skybridge') return 88;
+  if (biome.id === 'hades') return 96;
+  return 92;
 }
 
 const SAMPLES = 900;
@@ -48,21 +45,19 @@ for (let i = 0; i < SAMPLES; i++) {
   samples.push({ t, pos, tangent, right, biome, width });
 }
 
-// Biome legend
 biomeLegend.innerHTML = BIOMES.map((b) => {
   const hex = `#${b.trackColor.toString(16).padStart(6, '0')}`;
   return `<div class="leg-pill"><span class="dot" style="background:${hex}"></span>${b.nameVi}</div>`;
 }).join('');
 
 let layout = loadTrackLayout();
-let activeTool = 'pickup';
-let hoverTrack = null; // { t, lat, wx, wz, biome }
+let activeTool = 'barrier';
+let hoverTrack = null;
 
-// Camera pan & zoom for 2D canvas
 const view = {
   cx: 100,
   cz: 140,
-  scale: 0.34, // pixels per world meter
+  scale: 0.34,
   panning: false,
   lastX: 0,
   lastY: 0,
@@ -114,7 +109,7 @@ function projectScreenToTrack(sx, sy) {
   const dx = wx - best.pos.x;
   const dz = wz - best.pos.z;
   const lateral = dx * best.right.x + dz * best.right.z;
-  const latRatio = Math.max(-0.82, Math.min(0.82, lateral / (best.width * 0.5)));
+  const latRatio = Math.max(-0.84, Math.min(0.84, lateral / (best.width * 0.5)));
   const px = best.pos.x + best.right.x * latRatio * (best.width * 0.5);
   const pz = best.pos.z + best.right.z * latRatio * (best.width * 0.5);
   return {
@@ -127,14 +122,11 @@ function projectScreenToTrack(sx, sy) {
   };
 }
 
-function findNearestItem(wx, wz, maxWorldDist = 28) {
+function findNearestItem(wx, wz, maxWorldDist = 35) {
   let best = null;
   let bestDist = maxWorldDist;
   const buckets = [
-    ['pickups', layout.pickups],
     ['ammoDepots', layout.ammoDepots],
-    ['boostPads', layout.boostPads],
-    ['boostGates', layout.boostGates],
     ['traps', layout.traps],
   ];
   for (const [listName, arr] of buckets) {
@@ -151,29 +143,19 @@ function findNearestItem(wx, wz, maxWorldDist = 28) {
 }
 
 function updateStatsUI() {
-  const counts = { barrier: 0, mine: 0, oil: 0, laser: 0, geyser: 0 };
-  for (const t of layout.traps) counts[t.type] = (counts[t.type] || 0) + 1;
   statsBox.innerHTML = `
-    🃏 Thẻ thưởng: <strong>${layout.pickups.length}</strong> • 🔋 Trạm đạn: <strong>${layout.ammoDepots.length}</strong><br/>
-    ⚡ Tấm tăng tốc: <strong>${layout.boostPads.length}</strong> • 💠 Cổng năng lượng: <strong>${layout.boostGates.length}</strong><br/>
-    🧱 Cản cứng: <strong>${counts.barrier}</strong> • 💣 Bom: <strong>${counts.mine}</strong> • 🛢️ Dầu: <strong>${counts.oil}</strong><br/>
-    🔴 Laser: <strong>${counts.laser}</strong> • 🌋 Mạch phun: <strong>${counts.geyser}</strong>
+    🧱 Vật cản cứng: <strong>${layout.traps.length}</strong><br/>
+    🔋 Trạm tiếp đạn: <strong>${layout.ammoDepots.length}</strong><br/>
+    🛣️ Bề rộng đường: <strong>84m – 136m (×2)</strong>
   `;
 }
 
 const TOOL_STYLES = {
-  pickup: { icon: '🃏', color: '#f6c945' },
   ammo: { icon: '🔋', color: '#34c759' },
-  boostpad: { icon: '⚡', color: '#2dc7ff' },
-  boostgate: { icon: '💠', color: '#3ef0ff' },
   barrier: { icon: '🧱', color: '#e64b35' },
-  mine: { icon: '💣', color: '#ff3b30' },
-  oil: { icon: '🛢️', color: '#7c3aed' },
-  laser: { icon: '🔴', color: '#ff2a55' },
-  geyser: { icon: '🌋', color: '#ff7a1a' },
 };
 
-function drawMarker(t, lat, style, label = '') {
+function drawMarker(t, lat, style) {
   const [wx, wz] = itemWorldPos(t, lat);
   const [sx, sy] = worldToScreen(wx, wz);
   const r = Math.max(8, Math.min(16, 18 * view.scale + 5));
@@ -190,12 +172,6 @@ function drawMarker(t, lat, style, label = '') {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(style.icon, sx, sy + 1);
-
-  if (label) {
-    ctx.font = 'bold 10px "Be Vietnam Pro", sans-serif';
-    ctx.fillStyle = '#fff';
-    ctx.fillText(label, sx, sy + r + 9);
-  }
 }
 
 function draw() {
@@ -206,7 +182,6 @@ function draw() {
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle background grid
   ctx.strokeStyle = 'rgba(255,255,255,0.05)';
   ctx.lineWidth = 1;
   const gridStep = Math.max(24, 150 * view.scale);
@@ -217,7 +192,6 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
   }
 
-  // Draw road segments colored by biome with actual road width
   for (let i = 0; i < SAMPLES; i++) {
     const s0 = samples[i];
     const s1 = samples[(i + 1) % SAMPLES];
@@ -240,10 +214,9 @@ function draw() {
     ctx.stroke();
   }
 
-  // Start/Finish marker at t = 0
   const s0 = samples[0];
-  const [lX, lY] = worldToScreen(s0.pos.x - s0.right.x * 26, s0.pos.z - s0.right.z * 26);
-  const [rX, rY] = worldToScreen(s0.pos.x + s0.right.x * 26, s0.pos.z + s0.right.z * 26);
+  const [lX, lY] = worldToScreen(s0.pos.x - s0.right.x * 52, s0.pos.z - s0.right.z * 52);
+  const [rX, rY] = worldToScreen(s0.pos.x + s0.right.x * 52, s0.pos.z + s0.right.z * 52);
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -251,17 +224,10 @@ function draw() {
   ctx.lineTo(rX, rY);
   ctx.stroke();
 
-  // Draw all placed buffs, ammo depots & traps
-  for (const p of layout.pickups) drawMarker(p.t, p.lat ?? 0, TOOL_STYLES.pickup);
   for (const a of layout.ammoDepots) drawMarker(a.t, a.lat ?? 0, TOOL_STYLES.ammo);
-  for (const bp of layout.boostPads) drawMarker(bp.t, bp.lat ?? 0, TOOL_STYLES.boostpad);
-  for (const bg of layout.boostGates) drawMarker(bg.t, bg.lat ?? 0, TOOL_STYLES.boostgate);
-  for (const tr of layout.traps) {
-    drawMarker(tr.t, tr.type === 'laser' ? 0 : (tr.lat ?? 0), TOOL_STYLES[tr.type] || TOOL_STYLES.mine);
-  }
+  for (const tr of layout.traps) drawMarker(tr.t, tr.lat ?? 0, TOOL_STYLES.barrier);
 
-  // Hover ghost preview
-  if (hoverTrack && hoverTrack.distFromRoad < 65) {
+  if (hoverTrack && hoverTrack.distFromRoad < 90) {
     const [hx, hy] = worldToScreen(hoverTrack.wx, hoverTrack.wz);
     ctx.beginPath();
     ctx.arc(hx, hy, 12, 0, Math.PI * 2);
@@ -275,17 +241,14 @@ function draw() {
   requestAnimationFrame(draw);
 }
 
-// Tool buttons
 document.querySelectorAll('.tool-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tool-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     activeTool = btn.dataset.tool;
-    cardTypeWrap.style.display = activeTool === 'pickup' ? 'block' : 'none';
   });
 });
 
-// Canvas Interactions
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -302,9 +265,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
   const [wx, wz] = screenToWorld(sx, sy);
 
-  // Right-click OR Erase tool deletes nearest item
   if (e.button === 2 || activeTool === 'erase') {
-    const hit = findNearestItem(wx, wz, 34 / Math.max(0.25, view.scale * 2.2));
+    const hit = findNearestItem(wx, wz, 38 / Math.max(0.25, view.scale * 2.2));
     if (hit) {
       layout[hit.listName].splice(hit.index, 1);
       updateStatsUI();
@@ -314,25 +276,15 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   const proj = projectScreenToTrack(sx, sy);
-  if (!proj || proj.distFromRoad > 58) {
+  if (!proj || proj.distFromRoad > 80) {
     showToast('⚠️ Hãy click vào bên trong đường đua!');
     return;
   }
 
-  if (activeTool === 'pickup') {
-    layout.pickups.push({ t: proj.t, lat: proj.lat, cardId: cardTypeSelect.value });
-  } else if (activeTool === 'ammo') {
+  if (activeTool === 'ammo') {
     layout.ammoDepots.push({ t: proj.t, lat: proj.lat });
-  } else if (activeTool === 'boostpad') {
-    layout.boostPads.push({ t: proj.t, lat: proj.lat });
-  } else if (activeTool === 'boostgate') {
-    layout.boostGates.push({ t: proj.t, lat: proj.lat });
   } else {
-    layout.traps.push({
-      type: activeTool,
-      t: proj.t,
-      lat: activeTool === 'laser' ? 0 : proj.lat,
-    });
+    layout.traps.push({ type: 'barrier', t: proj.t, lat: proj.lat });
   }
   updateStatsUI();
 });
@@ -366,7 +318,6 @@ canvas.addEventListener(
   { passive: false }
 );
 
-// Save / Play / Reset / Copy JSON
 document.getElementById('btn-save').addEventListener('click', () => {
   saveTrackLayout(layout);
   showToast('💾 Đã lưu Map! Vào game sẽ tự áp dụng.');
